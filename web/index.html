@@ -1,0 +1,309 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Qwen3 in a browser tab, from scratch</title>
+<meta name="description" content="A language model inference engine written from scratch in WebGPU: Qwen3-0.6B running in a browser tab, with every kernel, the tokenizer and the quantizer written by hand.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=IBM+Plex+Mono:wght@400;500&family=Instrument+Sans:wght@400;500;600&family=Instrument+Serif&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="top">
+  <span>Qwen3 / WebGPU / from scratch</span>
+  <nav>
+    <a href="#run">Run it</a>
+    <a href="#time">Where the time goes</a>
+    <a href="#ladder">Speed-ups</a>
+    <a href="#prompt">Prompt</a>
+    <a href="#attention">Attention</a>
+    <a href="#weights">Weights</a>
+    <a href="#checked">Checks</a>
+  </nav>
+</header>
+
+<main>
+<div class="wrap">
+  <section class="hero">
+    <h1>A language model,<br>in this tab</h1>
+    <p class="lede">Qwen3-0.6B running on your GPU through WebGPU. The engine is written from scratch: the
+      weight loader, every GPU kernel, the tokenizer and the 8- and 4-bit quantizer. No ML libraries,
+      no runtime, about 3,100 lines of JavaScript and WGSL.</p>
+    <div class="facts" id="facts">
+      <span>28 layers · 596M parameters</span>
+      <span>checked against Hugging Face at every layer</span>
+      <span id="fact-speed">292 tokens/s on an Apple M4 Pro (8-bit)</span>
+    </div>
+  </section>
+
+  <!-- ===================================================================================== -->
+  <section class="block" id="run">
+    <div class="block-head">
+      <h2><span class="n">01</span>Run it</h2>
+      <p>Pick a weight format and load it. The download streams straight from the network into GPU
+        memory, never holding the whole file in JavaScript, and the browser keeps a copy so the next
+        visit skips the download. Then ask anything. The switches on the right
+        change the engine while it runs, so you can watch the speed move.</p>
+    </div>
+
+    <div class="unsupported" id="unsupported" hidden>
+      <strong>This browser can't run WebGPU.</strong>
+      <p class="muted" id="unsupported-why">Try a recent Chrome or Edge on a laptop or desktop.
+        The measurements further down were recorded on an Apple M4 Pro and still load.</p>
+    </div>
+
+    <div class="demo" id="demo">
+      <div class="left">
+        <div class="loader" id="loader">
+          <div class="formats" role="group" aria-label="Weight format">
+            <button class="fmt" data-format="q8" aria-pressed="true">
+              <span class="name">8-bit</span><span class="size">633 MB</span>
+              <span class="what">Near-identical answers to 16-bit. The default.</span>
+            </button>
+            <button class="fmt" data-format="q4" aria-pressed="false">
+              <span class="name">4-bit</span><span class="size">413 MB</span>
+              <span class="what">Fastest and smallest; a 0.6B model clearly loses quality.</span>
+            </button>
+            <button class="fmt" data-format="bf16" aria-pressed="false">
+              <span class="name">16-bit</span><span class="size">1.5 GB</span>
+              <span class="what">The original weights, exactly as released.</span>
+            </button>
+          </div>
+          <div style="display:flex; gap:12px; align-items:center; flex-wrap:wrap">
+            <button class="btn" id="load">Load model</button>
+            <span class="progress-label" id="load-label">Nothing is downloaded until you press load.</span>
+          </div>
+          <div class="progress" id="progress" hidden><span></span></div>
+          <p class="progress-label" id="saved" hidden>This browser keeps <span id="saved-size"></span> of downloaded
+            weights, so the next load skips the download. <button class="linklike" id="forget" type="button">Delete them</button></p>
+        </div>
+
+        <div id="chat" hidden style="display:flex; flex-direction:column; flex:1">
+          <div class="prompt-row">
+            <textarea id="prompt" aria-label="Prompt" spellcheck="false">Explain in three short paragraphs why a language model generates text one token at a time.</textarea>
+            <div class="go">
+              <button class="btn" id="generate">Generate</button>
+              <button class="btn ghost" id="stop" disabled>Stop</button>
+            </div>
+          </div>
+          <div class="knobs">
+            <label>temperature <input type="range" id="temp" min="0" max="1.5" step="0.05" value="0.7"> <span class="v" id="temp-v">0.70</span></label>
+            <label>min-p <input type="range" id="minp" min="0" max="0.3" step="0.01" value="0.05"> <span class="v" id="minp-v">0.05</span></label>
+            <label>max tokens <input type="range" id="maxtok" min="16" max="1024" step="16" value="400"> <span class="v" id="maxtok-v">400</span></label>
+            <label class="check"><input type="checkbox" id="think"> let it think first</label>
+          </div>
+          <div class="output" id="output" aria-live="polite"><span class="placeholder">The answer appears here, token by token.</span></div>
+        </div>
+      </div>
+
+      <div class="right">
+        <div class="hero-stat">
+          <div class="label">Decode speed</div>
+          <div class="value" id="tps">–<small>tokens/s</small></div>
+          <div class="sub" id="tps-sub">Load a model to start.</div>
+        </div>
+        <div class="tiles">
+          <div class="tile"><div class="label">First token after</div><div class="value" id="ttft">–</div></div>
+          <div class="tile"><div class="label">Tokens</div><div class="value" id="ntok">–</div></div>
+          <div class="tile"><div class="label">Weights streamed</div><div class="value" id="gbs">–</div></div>
+          <div class="tile"><div class="label">KV cache</div><div class="value" id="kv">–</div></div>
+        </div>
+        <div class="switches" id="switches">
+          <h3>Engine switches</h3>
+          <div class="switch">
+            <div class="seg" role="group" aria-label="Matrix kernel" data-opt="matvec">
+              <button data-v="naive">1 thread/row</button><button data-v="fast">workgroup</button><button data-v="subgroup">subgroup</button>
+            </div>
+            <div class="what">Which matrix × vector kernel. Most of each token's time goes here.</div>
+          </div>
+          <label class="check"><input type="checkbox" data-opt="fused"> fuse small kernels, chunked attention</label>
+          <label class="check"><input type="checkbox" data-opt="gpuLoop"> queue tokens ahead on the GPU</label>
+          <label class="check"><input type="checkbox" data-opt="kvCache"> keep a KV cache</label>
+          <label class="check"><input type="checkbox" data-opt="kv16"> store it in 16 bits</label>
+          <label class="check"><input type="checkbox" data-opt="batchPrefill"> read the prompt in batches</label>
+          <div class="note" id="switch-note">The first two apply instantly, even mid-answer. The rest apply to the next answer.</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================================================================================== -->
+  <section class="block" id="time">
+    <div class="block-head">
+      <h2><span class="n">02</span>Where the time goes</h2>
+      <p>Making one token means reading every weight once: 633 MB at 8 bits. So decode speed is
+        set by memory bandwidth, not arithmetic. An M4 Pro moves at most 273 GB/s, which caps 8-bit
+        decode near 430 tokens/s. Each bar times one job's kernels on their own with GPU timestamps.</p>
+    </div>
+    <div class="chart-bar">
+      <span class="caption" id="time-caption">Measured on an Apple M4 Pro, 8-bit weights, 128 positions of context.</span>
+      <span style="flex:1"></span>
+      <label>context <select id="time-ctx"><option value="128|16">128 positions</option><option value="2000|16">2,000 positions</option><option value="2000|32">2,000 positions, 32-bit cache</option></select></label>
+      <button class="btn ghost" id="time-run" disabled>Profile this GPU</button>
+      <button class="btn ghost" id="time-table" aria-pressed="false">Table</button>
+    </div>
+    <div id="time-chart"></div>
+    <p class="small muted" id="time-foot"></p>
+  </section>
+
+  <!-- ===================================================================================== -->
+  <section class="block" id="ladder">
+    <div class="block-head">
+      <h2><span class="n">03</span>One speed-up at a time</h2>
+      <p>The same engine, with each idea switched on in turn. Every rung produces exactly the same
+        tokens; only the speed changes. The test page checks that for every setup.</p>
+    </div>
+    <div class="chart-bar">
+      <span class="caption" id="ladder-caption">Measured on an Apple M4 Pro, 8-bit weights, 128 new tokens.</span>
+      <span style="flex:1"></span>
+      <div class="seg" role="group" aria-label="Weight format for the measurements" id="ladder-fmt">
+        <button data-v="q8" aria-pressed="true">8-bit</button><button data-v="q4">4-bit</button><button data-v="bf16">16-bit</button>
+      </div>
+      <button class="btn ghost" id="ladder-run" disabled>Measure this GPU</button>
+      <button class="btn ghost" id="ladder-table" aria-pressed="false">Table</button>
+    </div>
+    <div id="ladder-chart"></div>
+    <p class="small muted" id="ladder-foot"></p>
+  </section>
+
+  <!-- ===================================================================================== -->
+  <section class="block" id="prompt">
+    <div class="block-head">
+      <h2><span class="n">04</span>Reading the prompt</h2>
+      <p>Making a new token reads every weight once, for one position. But a prompt's positions are
+        all known up front, so they go through up to 256 at a time: matrix × vector becomes matrix ×
+        matrix, and each weight read from memory is used for 64 positions. The limit
+        moves from memory to arithmetic.</p>
+    </div>
+    <div class="chart-bar">
+      <span class="caption" id="prompt-caption">Time to the first new token, by prompt length.</span>
+    </div>
+    <div id="prompt-chart"></div>
+    <p class="small muted" id="prompt-foot"></p>
+  </section>
+
+  <!-- ===================================================================================== -->
+  <section class="block" id="attention">
+    <div class="block-head">
+      <h2><span class="n">05</span>What it looks at</h2>
+      <p>Every new token is produced by attending to all the tokens before it, read back from the
+        KV cache. Record the last conversation, then point at any token: the shading shows how much
+        attention the model paid to each earlier token while reading it, averaged over heads.</p>
+    </div>
+    <div class="lens">
+      <div class="lens-bar">
+        <button class="btn" id="lens-run" disabled>Record attention</button>
+        <label>layer <select id="lens-layer"><option value="all">average of all 28</option></select></label>
+        <label class="check"><input type="checkbox" id="lens-sink" checked> scale without token 0</label>
+        <span class="scale"><span>less</span><span class="ramp"></span><span>more</span></span>
+        <span class="muted" id="lens-status">Generate an answer first.</span>
+      </div>
+      <div class="lens-body">
+        <div class="lens-text" id="lens-text" tabindex="0" aria-label="Recorded tokens; use the arrow keys to move"></div>
+        <div class="lens-side" id="lens-side">
+          <p class="muted">Most layers send a large share of attention to the very first token, whatever it
+            is. That “attention sink” is a known habit of transformers: it gives heads somewhere to put
+            attention when nothing else is relevant. Untick “scale without token 0” to see how much.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================================================================================== -->
+  <section class="block" id="weights">
+    <div class="block-head">
+      <h2><span class="n">06</span>Smaller weights</h2>
+      <p>Each group of 32 weights becomes 32 small integers plus one 16-bit scale. Fewer bytes per
+        weight means fewer bytes to stream per token. The scale for each group is searched over 17
+        candidates to minimise rounding error, which matters a lot at 4 bits.</p>
+    </div>
+    <div class="two">
+      <div>
+        <table class="data" id="quant-table">
+          <thead><tr><th>Format</th><th>Read per token</th><th>Tokens/s</th><th>Same top token</th><th>KL divergence</th></tr></thead>
+          <tbody></tbody>
+        </table>
+        <p class="small muted" id="quant-foot">Quality measured against the 16-bit model over every position of four prompts
+          (<code>tools/quant_eval.py</code>); speed on an Apple M4 Pro.</p>
+      </div>
+      <div class="small">
+        <p><strong>Why the output table stays at 8 bits in the 4-bit format.</strong> Qwen3-0.6B uses
+          one 151,936 × 1,024 table both to look up each input token and to score every possible next
+          token. Rounding it to 4 bits costs more quality than rounding everything else, so the
+          4-bit format keeps it at 8.</p>
+        <p><strong>What “same top token” means.</strong> At each position of the test prompts, does
+          the smaller model rank the same next token first as the 16-bit model? KL divergence measures
+          how far apart the full probability distributions are (0 means identical).</p>
+        <p><strong>Reading the speed.</strong> 4-bit reads 35% fewer bytes than 8-bit but is only
+          about 20% faster: unpacking nibbles costs arithmetic, and the layer matrices get small
+          enough that each kernel's start-up and wind-down show.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================================================================================== -->
+  <section class="block" id="checked">
+    <div class="block-head">
+      <h2><span class="n">07</span>How it was checked</h2>
+      <p>Fast is worthless if it's wrong. The engine was built in two steps, each checked against the
+        one before.</p>
+    </div>
+    <div class="two">
+      <table class="data">
+        <thead><tr><th>Check</th><th>Against</th><th>Result</th></tr></thead>
+        <tbody>
+          <tr><td>NumPy reference model, every layer and the final scores</td><td>Hugging Face transformers</td><td>36 / 36 checks</td></tr>
+          <tr><td>GPU engine, 28 layers + scores + greedy tokens, 5 kernel setups, 4 prompts</td><td>Hugging Face (16-bit), NumPy (8/4-bit)</td><td>62 / 62 per format</td></tr>
+          <tr><td>Tokenizer: 583 texts in many scripts, decoding, chat template</td><td>Hugging Face tokenizers</td><td>5,429 / 5,429 checks</td></tr>
+          <tr><td>Tokenizer: every Unicode code point in 7 contexts</td><td>Hugging Face tokenizers</td><td>0 mismatches</td></tr>
+        </tbody>
+      </table>
+      <div class="small">
+        <p>Each layer's output must match to a relative error below 10⁻³, and greedy decoding must pick
+          the same token at every step. The GPU sums numbers in a different order than NumPy, so
+          answers differ in the 6th digit, never in the tokens.</p>
+        <p>The test page (<a href="test.html"><code>test.html</code></a>) runs all of it in the browser;
+          the benchmark (<a href="bench.html"><code>bench.html</code></a>) and kernel tuner
+          (<a href="tune.html"><code>tune.html</code></a>) produced the numbers on this page.</p>
+      </div>
+    </div>
+  </section>
+</div>
+</main>
+
+<footer>
+  <div class="wrap cols">
+    <div>
+      <h3>Inside</h3>
+      <ul>
+        <li>Weights parsed by hand from safetensors and streamed straight into GPU buffers.</li>
+        <li>One decode step is about 200 GPU dispatches, queued 12 tokens ahead; the CPU only reads back token ids.</li>
+        <li>Sampling (temperature + min-p) runs on the GPU with the Gumbel-max trick.</li>
+      </ul>
+    </div>
+    <div>
+      <h3>Limits</h3>
+      <ul>
+        <li>Long conversations slow down: at 2,000 tokens attention reads 229 MB of 16-bit cache per token.</li>
+        <li>The prompt's matrix × matrix kernel reaches 2.25 TFLOPS, 37% of what this GPU can do.</li>
+        <li>The fastest kernels need 32-wide subgroups; elsewhere the workgroup kernels run.</li>
+      </ul>
+    </div>
+    <div>
+      <h3>Next</h3>
+      <ul>
+        <li>One persistent kernel per layer, to cut the start-up cost of 200 small dispatches.</li>
+        <li>Bigger register tiles (or subgroup matrix ops) for the prompt kernel.</li>
+        <li>Speculative decoding with a smaller draft model.</li>
+      </ul>
+    </div>
+  </div>
+</footer>
+
+<div class="tip" id="tip" hidden></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

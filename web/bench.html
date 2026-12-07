@@ -1,0 +1,12 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Engine benchmark</title>
+<style>
+  body { font: 13px/1.5 ui-monospace, Menlo, monospace; margin: 24px; background: #fff; color: #000; }
+  table { border-collapse: collapse; } td, th { padding: 2px 14px 2px 0; text-align: right; } th:first-child, td:first-child { text-align: left; }
+</style>
+<h1>Engine benchmark</h1>
+<p>Decode speed for each setup, generating a fixed number of tokens after a short prompt.
+Options: <code>?format=bf16</code>, <code>q8</code> or <code>q4</code>; <code>?tokens=128</code>; <code>?runs=3</code>; <code>?ctx=128,2000</code> (profile context lengths); <code>?profile</code> (profile only).</p>
+<pre id="log"></pre>
+<script type="module" src="bench.js"></script>

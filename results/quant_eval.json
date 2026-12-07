@@ -1,0 +1,113 @@
+{
+ "positions": 199,
+ "rows": [
+  {
+   "format": "q8 (shipped)",
+   "layerBits": 8,
+   "embedBits": 8,
+   "scaleSearch": true,
+   "bitsPerWeight": 8.5,
+   "top1": 0.9748743718592965,
+   "kl": 0.0022167514693507834,
+   "greedy": [
+    [
+     7,
+     7
+    ],
+    [
+     14,
+     14
+    ],
+    [
+     40,
+     40
+    ],
+    [
+     40,
+     40
+    ]
+   ]
+  },
+  {
+   "format": "q4 (shipped)",
+   "layerBits": 4,
+   "embedBits": 8,
+   "scaleSearch": true,
+   "bitsPerWeight": 4.5,
+   "top1": 0.8241206030150754,
+   "kl": 0.26732447984426044,
+   "greedy": [
+    [
+     7,
+     7
+    ],
+    [
+     1,
+     14
+    ],
+    [
+     40,
+     40
+    ],
+    [
+     4,
+     40
+    ]
+   ]
+  },
+  {
+   "format": "q4, plain rounding",
+   "layerBits": 4,
+   "embedBits": 8,
+   "scaleSearch": false,
+   "bitsPerWeight": 4.5,
+   "top1": 0.7638190954773869,
+   "kl": 0.28954204387843535,
+   "greedy": [
+    [
+     7,
+     7
+    ],
+    [
+     1,
+     14
+    ],
+    [
+     3,
+     40
+    ],
+    [
+     4,
+     40
+    ]
+   ]
+  },
+  {
+   "format": "q4, 4-bit output table too",
+   "layerBits": 4,
+   "embedBits": 4,
+   "scaleSearch": true,
+   "bitsPerWeight": 4.5,
+   "top1": 0.7989949748743719,
+   "kl": 0.29134907173260177,
+   "greedy": [
+    [
+     7,
+     7
+    ],
+    [
+     1,
+     14
+    ],
+    [
+     40,
+     40
+    ],
+    [
+     7,
+     40
+    ]
+   ]
+  }
+ ]
+}

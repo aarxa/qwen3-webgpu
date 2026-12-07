@@ -1,0 +1,546 @@
+{
+ "done": true,
+ "format": "bf16",
+ "browser": "Chrome/156.0.8078.129",
+ "rows": [
+  {
+   "shape": "q, k, v (norm)",
+   "RPS": 1,
+   "THREADS": 32,
+   "us": 38.27,
+   "gbs": 219.2
+  },
+  {
+   "shape": "q, k, v (norm)",
+   "RPS": 2,
+   "THREADS": 32,
+   "us": 38.39,
+   "gbs": 218.5
+  },
+  {
+   "shape": "q, k, v (norm)",
+   "RPS": 4,
+   "THREADS": 32,
+   "us": 37.1,
+   "gbs": 226.1
+  },
+  {
+   "shape": "q, k, v (norm)",
+   "RPS": 8,
+   "THREADS": 32,
+   "us": 46.58,
+   "gbs": 180.1
+  },
+  {
+   "shape": "q, k, v (norm)",
+   "RPS": 1,
+   "THREADS": 64,
+   "us": 36.28,
+   "gbs": 231.2
+  },
+  {
+   "shape": "q, k, v (norm)",
+   "RPS": 2,
+   "THREADS": 64,
+   "us": 36.75,
+   "gbs": 228.3
+  },
+  {
+   "shape": "q, k, v (norm)",
+   "RPS": 4,
+   "THREADS": 64,
+   "us": 37.45,
+   "gbs": 224
+  },
+  {
+   "shape": "q, k, v (norm)",
+   "RPS": 8,
+   "THREADS": 64,
+   "us": 45.64,
+   "gbs": 183.8
+  },
+  {
+   "shape": "q, k, v (norm)",
+   "RPS": 1,
+   "THREADS": 128,
+   "us": 36.63,
+   "gbs": 229
+  },
+  {
+   "shape": "q, k, v (norm)",
+   "RPS": 2,
+   "THREADS": 128,
+   "us": 35.34,
+   "gbs": 237.4
+  },
+  {
+   "shape": "q, k, v (norm)",
+   "RPS": 4,
+   "THREADS": 128,
+   "us": 35.69,
+   "gbs": 235
+  },
+  {
+   "shape": "q, k, v (norm)",
+   "RPS": 8,
+   "THREADS": 128,
+   "us": 44.12,
+   "gbs": 190.1
+  },
+  {
+   "shape": "q, k, v (norm)",
+   "RPS": 1,
+   "THREADS": 256,
+   "us": 35.81,
+   "gbs": 234.2
+  },
+  {
+   "shape": "q, k, v (norm)",
+   "RPS": 2,
+   "THREADS": 256,
+   "us": 34.87,
+   "gbs": 240.5
+  },
+  {
+   "shape": "q, k, v (norm)",
+   "RPS": 4,
+   "THREADS": 256,
+   "us": 35.23,
+   "gbs": 238.1
+  },
+  {
+   "shape": "q, k, v (norm)",
+   "RPS": 8,
+   "THREADS": 256,
+   "us": 44,
+   "gbs": 190.6
+  },
+  {
+   "shape": "output proj (+x)",
+   "RPS": 1,
+   "THREADS": 32,
+   "us": 18.26,
+   "gbs": 229.7
+  },
+  {
+   "shape": "output proj (+x)",
+   "RPS": 2,
+   "THREADS": 32,
+   "us": 19.43,
+   "gbs": 215.9
+  },
+  {
+   "shape": "output proj (+x)",
+   "RPS": 4,
+   "THREADS": 32,
+   "us": 20.25,
+   "gbs": 207.2
+  },
+  {
+   "shape": "output proj (+x)",
+   "RPS": 8,
+   "THREADS": 32,
+   "us": 22.7,
+   "gbs": 184.7
+  },
+  {
+   "shape": "output proj (+x)",
+   "RPS": 1,
+   "THREADS": 64,
+   "us": 19.19,
+   "gbs": 218.5
+  },
+  {
+   "shape": "output proj (+x)",
+   "RPS": 2,
+   "THREADS": 64,
+   "us": 19.43,
+   "gbs": 215.9
+  },
+  {
+   "shape": "output proj (+x)",
+   "RPS": 4,
+   "THREADS": 64,
+   "us": 20.36,
+   "gbs": 206
+  },
+  {
+   "shape": "output proj (+x)",
+   "RPS": 8,
+   "THREADS": 64,
+   "us": 22.35,
+   "gbs": 187.6
+  },
+  {
+   "shape": "output proj (+x)",
+   "RPS": 1,
+   "THREADS": 128,
+   "us": 19.31,
+   "gbs": 217.2
+  },
+  {
+   "shape": "output proj (+x)",
+   "RPS": 2,
+   "THREADS": 128,
+   "us": 19.66,
+   "gbs": 213.3
+  },
+  {
+   "shape": "output proj (+x)",
+   "RPS": 4,
+   "THREADS": 128,
+   "us": 19.54,
+   "gbs": 214.6
+  },
+  {
+   "shape": "output proj (+x)",
+   "RPS": 8,
+   "THREADS": 128,
+   "us": 22.7,
+   "gbs": 184.7
+  },
+  {
+   "shape": "output proj (+x)",
+   "RPS": 1,
+   "THREADS": 256,
+   "us": 18.72,
+   "gbs": 224
+  },
+  {
+   "shape": "output proj (+x)",
+   "RPS": 2,
+   "THREADS": 256,
+   "us": 18.49,
+   "gbs": 226.8
+  },
+  {
+   "shape": "output proj (+x)",
+   "RPS": 4,
+   "THREADS": 256,
+   "us": 20.25,
+   "gbs": 207.2
+  },
+  {
+   "shape": "output proj (+x)",
+   "RPS": 8,
+   "THREADS": 256,
+   "us": 22.59,
+   "gbs": 185.7
+  },
+  {
+   "shape": "gate+up (norm, SiLU)",
+   "RPS": 1,
+   "THREADS": 32,
+   "us": 54.3,
+   "gbs": 231.7
+  },
+  {
+   "shape": "gate+up (norm, SiLU)",
+   "RPS": 2,
+   "THREADS": 32,
+   "us": 53.48,
+   "gbs": 235.3
+  },
+  {
+   "shape": "gate+up (norm, SiLU)",
+   "RPS": 4,
+   "THREADS": 32,
+   "us": 59.1,
+   "gbs": 212.9
+  },
+  {
+   "shape": "gate+up (norm, SiLU)",
+   "RPS": 8,
+   "THREADS": 32,
+   "us": 86.37,
+   "gbs": 145.7
+  },
+  {
+   "shape": "gate+up (norm, SiLU)",
+   "RPS": 1,
+   "THREADS": 64,
+   "us": 54.3,
+   "gbs": 231.7
+  },
+  {
+   "shape": "gate+up (norm, SiLU)",
+   "RPS": 2,
+   "THREADS": 64,
+   "us": 52.19,
+   "gbs": 241.1
+  },
+  {
+   "shape": "gate+up (norm, SiLU)",
+   "RPS": 4,
+   "THREADS": 64,
+   "us": 56.52,
+   "gbs": 222.6
+  },
+  {
+   "shape": "gate+up (norm, SiLU)",
+   "RPS": 8,
+   "THREADS": 64,
+   "us": 83.79,
+   "gbs": 150.2
+  },
+  {
+   "shape": "gate+up (norm, SiLU)",
+   "RPS": 1,
+   "THREADS": 128,
+   "us": 52.31,
+   "gbs": 240.5
+  },
+  {
+   "shape": "gate+up (norm, SiLU)",
+   "RPS": 2,
+   "THREADS": 128,
+   "us": 53.01,
+   "gbs": 237.4
+  },
+  {
+   "shape": "gate+up (norm, SiLU)",
+   "RPS": 4,
+   "THREADS": 128,
+   "us": 55.47,
+   "gbs": 226.8
+  },
+  {
+   "shape": "gate+up (norm, SiLU)",
+   "RPS": 8,
+   "THREADS": 128,
+   "us": 85.55,
+   "gbs": 147.1
+  },
+  {
+   "shape": "gate+up (norm, SiLU)",
+   "RPS": 1,
+   "THREADS": 256,
+   "us": 53.83,
+   "gbs": 233.7
+  },
+  {
+   "shape": "gate+up (norm, SiLU)",
+   "RPS": 2,
+   "THREADS": 256,
+   "us": 51.49,
+   "gbs": 244.4
+  },
+  {
+   "shape": "gate+up (norm, SiLU)",
+   "RPS": 4,
+   "THREADS": 256,
+   "us": 55.94,
+   "gbs": 224.9
+  },
+  {
+   "shape": "gate+up (norm, SiLU)",
+   "RPS": 8,
+   "THREADS": 256,
+   "us": 81.57,
+   "gbs": 154.3
+  },
+  {
+   "shape": "down (+x)",
+   "RPS": 1,
+   "THREADS": 32,
+   "us": 29.02,
+   "gbs": 216.8
+  },
+  {
+   "shape": "down (+x)",
+   "RPS": 2,
+   "THREADS": 32,
+   "us": 28.79,
+   "gbs": 218.5
+  },
+  {
+   "shape": "down (+x)",
+   "RPS": 4,
+   "THREADS": 32,
+   "us": 29.96,
+   "gbs": 210
+  },
+  {
+   "shape": "down (+x)",
+   "RPS": 8,
+   "THREADS": 32,
+   "us": 33.35,
+   "gbs": 188.6
+  },
+  {
+   "shape": "down (+x)",
+   "RPS": 1,
+   "THREADS": 64,
+   "us": 27.85,
+   "gbs": 225.9
+  },
+  {
+   "shape": "down (+x)",
+   "RPS": 2,
+   "THREADS": 64,
+   "us": 27.74,
+   "gbs": 226.8
+  },
+  {
+   "shape": "down (+x)",
+   "RPS": 4,
+   "THREADS": 64,
+   "us": 28.79,
+   "gbs": 218.5
+  },
+  {
+   "shape": "down (+x)",
+   "RPS": 8,
+   "THREADS": 64,
+   "us": 31.95,
+   "gbs": 196.9
+  },
+  {
+   "shape": "down (+x)",
+   "RPS": 1,
+   "THREADS": 128,
+   "us": 27.5,
+   "gbs": 228.8
+  },
+  {
+   "shape": "down (+x)",
+   "RPS": 2,
+   "THREADS": 128,
+   "us": 27.5,
+   "gbs": 228.8
+  },
+  {
+   "shape": "down (+x)",
+   "RPS": 4,
+   "THREADS": 128,
+   "us": 28.2,
+   "gbs": 223.1
+  },
+  {
+   "shape": "down (+x)",
+   "RPS": 8,
+   "THREADS": 128,
+   "us": 31.71,
+   "gbs": 198.4
+  },
+  {
+   "shape": "down (+x)",
+   "RPS": 1,
+   "THREADS": 256,
+   "us": 27.27,
+   "gbs": 230.7
+  },
+  {
+   "shape": "down (+x)",
+   "RPS": 2,
+   "THREADS": 256,
+   "us": 27.27,
+   "gbs": 230.7
+  },
+  {
+   "shape": "down (+x)",
+   "RPS": 4,
+   "THREADS": 256,
+   "us": 28.09,
+   "gbs": 224
+  },
+  {
+   "shape": "down (+x)",
+   "RPS": 8,
+   "THREADS": 256,
+   "us": 32.42,
+   "gbs": 194.1
+  },
+  {
+   "shape": "output scores (norm)",
+   "RPS": 4,
+   "THREADS": 32,
+   "us": 1238.63,
+   "gbs": 251.2
+  },
+  {
+   "shape": "output scores (norm)",
+   "RPS": 8,
+   "THREADS": 32,
+   "us": 1264.84,
+   "gbs": 246
+  },
+  {
+   "shape": "output scores (norm)",
+   "RPS": 2,
+   "THREADS": 64,
+   "us": 1215.69,
+   "gbs": 256
+  },
+  {
+   "shape": "output scores (norm)",
+   "RPS": 4,
+   "THREADS": 64,
+   "us": 1209.14,
+   "gbs": 257.3
+  },
+  {
+   "shape": "output scores (norm)",
+   "RPS": 8,
+   "THREADS": 64,
+   "us": 1255.01,
+   "gbs": 247.9
+  },
+  {
+   "shape": "output scores (norm)",
+   "RPS": 1,
+   "THREADS": 128,
+   "us": 1314,
+   "gbs": 236.8
+  },
+  {
+   "shape": "output scores (norm)",
+   "RPS": 2,
+   "THREADS": 128,
+   "us": 1323.83,
+   "gbs": 235
+  },
+  {
+   "shape": "output scores (norm)",
+   "RPS": 4,
+   "THREADS": 128,
+   "us": 1176.37,
+   "gbs": 264.5
+  },
+  {
+   "shape": "output scores (norm)",
+   "RPS": 8,
+   "THREADS": 128,
+   "us": 1241.91,
+   "gbs": 250.6
+  },
+  {
+   "shape": "output scores (norm)",
+   "RPS": 1,
+   "THREADS": 256,
+   "us": 1238.63,
+   "gbs": 251.2
+  },
+  {
+   "shape": "output scores (norm)",
+   "RPS": 2,
+   "THREADS": 256,
+   "us": 1173.09,
+   "gbs": 265.3
+  },
+  {
+   "shape": "output scores (norm)",
+   "RPS": 4,
+   "THREADS": 256,
+   "us": 1169.82,
+   "gbs": 266
+  },
+  {
+   "shape": "output scores (norm)",
+   "RPS": 8,
+   "THREADS": 256,
+   "us": 1225.52,
+   "gbs": 253.9
+  }
+ ]
+}

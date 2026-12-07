@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Usage: ./run 01    (checks lesson 1)
+set -e
+cd "$(dirname "$0")"
+n="${1:?usage: ./run NN   for example: ./run 01}"
+check="checks/check_${n}.py"
+if [ ! -f "$check" ]; then
+  echo "No checker for lesson $n yet ($check)."
+  exit 1
+fi
+exec python3 "$check"

@@ -1,0 +1,922 @@
+{
+ "device": "Apple M4 Pro",
+ "browser": "Chrome/156.0.8078.129",
+ "date": "2026-12-07",
+ "formats": {
+  "q8": {
+   "bytesPerToken": 633233408,
+   "ladder": [
+    {
+     "key": "naive",
+     "name": "One thread per row",
+     "tokensPerSecond": 128.6076,
+     "prefillMs": 110.3,
+     "tokens": 128,
+     "gbPerSecond": 81.4386,
+     "dispatches": 511
+    },
+    {
+     "key": "loop",
+     "name": "+ queue tokens on the GPU",
+     "tokensPerSecond": 152.736,
+     "prefillMs": 108.9,
+     "tokens": 128,
+     "gbPerSecond": 96.7175,
+     "dispatches": 511
+    },
+    {
+     "key": "tiled",
+     "name": "+ workgroup matrix kernel",
+     "tokensPerSecond": 181.5064,
+     "prefillMs": 90.9,
+     "tokens": 128,
+     "gbPerSecond": 114.9359,
+     "dispatches": 511
+    },
+    {
+     "key": "fused",
+     "name": "+ fused kernels",
+     "tokensPerSecond": 236.0156,
+     "prefillMs": 70.6,
+     "tokens": 128,
+     "gbPerSecond": 149.453,
+     "dispatches": 202
+    },
+    {
+     "key": "subgroup",
+     "name": "+ subgroup matrix kernel",
+     "tokensPerSecond": 292.4919,
+     "prefillMs": 58.1,
+     "tokens": 128,
+     "gbPerSecond": 185.2157,
+     "dispatches": 202
+    }
+   ],
+   "noCache": {
+    "key": "nocache",
+    "name": "Best kernels, no KV cache",
+    "tokensPerSecond": 9.3982,
+    "prefillMs": 59.7,
+    "tokens": 32,
+    "gbPerSecond": null,
+    "dispatches": 202
+   },
+   "profiles": [
+    {
+     "stepMs": 3.3772885333333336,
+     "dispatches": 202,
+     "groups": [
+      {
+       "group": "embedding lookup",
+       "ms": 0.001572864,
+       "dispatches": 1
+      },
+      {
+       "group": "q, k, v projections",
+       "ms": 0.6043875555555555,
+       "dispatches": 28
+      },
+      {
+       "group": "q/k norm, RoPE, cache write",
+       "ms": 0.08495407407407407,
+       "dispatches": 28
+      },
+      {
+       "group": "attention",
+       "ms": 0.30098014814814816,
+       "dispatches": 56
+      },
+      {
+       "group": "output projection",
+       "ms": 0.3131164444444444,
+       "dispatches": 28
+      },
+      {
+       "group": "MLP gate and up",
+       "ms": 0.7997819259259259,
+       "dispatches": 28
+      },
+      {
+       "group": "MLP down",
+       "ms": 0.4575383703703704,
+       "dispatches": 28
+      },
+      {
+       "group": "output scores",
+       "ms": 0.641662976,
+       "dispatches": 1
+      },
+      {
+       "group": "pick next token",
+       "ms": 0.015794176,
+       "dispatches": 3
+      },
+      {
+       "group": "next position",
+       "ms": 0.001179648,
+       "dispatches": 1
+      }
+     ],
+     "contextLength": 128,
+     "kv16": true
+    },
+    {
+     "stepMs": 4.334114133333333,
+     "dispatches": 202,
+     "groups": [
+      {
+       "group": "embedding lookup",
+       "ms": 0.0014854826666666667,
+       "dispatches": 1
+      },
+      {
+       "group": "q, k, v projections",
+       "ms": 0.569799111111111,
+       "dispatches": 28
+      },
+      {
+       "group": "q/k norm, RoPE, cache write",
+       "ms": 0.08495407407407407,
+       "dispatches": 28
+      },
+      {
+       "group": "attention",
+       "ms": 1.4284420740740742,
+       "dispatches": 56
+      },
+      {
+       "group": "output projection",
+       "ms": 0.31008237037037034,
+       "dispatches": 28
+      },
+      {
+       "group": "MLP gate and up",
+       "ms": 0.7955342222222223,
+       "dispatches": 28
+      },
+      {
+       "group": "MLP down",
+       "ms": 0.47331555555555554,
+       "dispatches": 28
+      },
+      {
+       "group": "output scores",
+       "ms": 0.635174912,
+       "dispatches": 1
+      },
+      {
+       "group": "pick next token",
+       "ms": 0.015597568000000001,
+       "dispatches": 3
+      },
+      {
+       "group": "next position",
+       "ms": 0.0012014933333333335,
+       "dispatches": 1
+      }
+     ],
+     "contextLength": 2000,
+     "kv16": true
+    },
+    {
+     "stepMs": 5.3477376,
+     "dispatches": 202,
+     "groups": [
+      {
+       "group": "embedding lookup",
+       "ms": 0.0015073279999999998,
+       "dispatches": 1
+      },
+      {
+       "group": "q, k, v projections",
+       "ms": 0.5873967407407408,
+       "dispatches": 28
+      },
+      {
+       "group": "q/k norm, RoPE, cache write",
+       "ms": 0.08009955555555556,
+       "dispatches": 28
+      },
+      {
+       "group": "attention",
+       "ms": 2.3811413333333338,
+       "dispatches": 56
+      },
+      {
+       "group": "output projection",
+       "ms": 0.31008237037037034,
+       "dispatches": 28
+      },
+      {
+       "group": "MLP gate and up",
+       "ms": 0.806456888888889,
+       "dispatches": 28
+      },
+      {
+       "group": "MLP down",
+       "ms": 0.4466157037037037,
+       "dispatches": 28
+      },
+      {
+       "group": "output scores",
+       "ms": 0.6329685333333334,
+       "dispatches": 1
+      },
+      {
+       "group": "pick next token",
+       "ms": 0.015794176,
+       "dispatches": 3
+      },
+      {
+       "group": "next position",
+       "ms": 0.0012014933333333335,
+       "dispatches": 1
+      }
+     ],
+     "contextLength": 2000,
+     "kv16": false
+    }
+   ],
+   "prefill": [
+    {
+     "tokens": 64,
+     "serialMs": 189,
+     "batchedMs": 32
+    },
+    {
+     "tokens": 256,
+     "serialMs": 694.9000000059605,
+     "batchedMs": 110.19999998807907
+    },
+    {
+     "tokens": 1024,
+     "serialMs": 2894.4000000059605,
+     "batchedMs": 506.20000000298023
+    }
+   ],
+   "prefillProfile": {
+    "batchMs": 108.59315199999999,
+    "positions": 256,
+    "dispatches": 254,
+    "groups": [
+     {
+      "group": "embedding lookup",
+      "ms": 0.003822933333333333,
+      "dispatches": 1
+     },
+     {
+      "group": "norms",
+      "ms": 0.5838661818181818,
+      "dispatches": 56
+     },
+     {
+      "group": "q, k, v projections",
+      "ms": 26.172695272727275,
+      "dispatches": 28
+     },
+     {
+      "group": "q/k norm, RoPE, cache write",
+      "ms": 1.8141556363636362,
+      "dispatches": 28
+     },
+     {
+      "group": "attention",
+      "ms": 5.668864,
+      "dispatches": 28
+     },
+     {
+      "group": "output projection",
+      "ms": 14.009809454545454,
+      "dispatches": 28
+     },
+     {
+      "group": "MLP gate and up",
+      "ms": 39.44671418181818,
+      "dispatches": 56
+     },
+     {
+      "group": "MLP down",
+      "ms": 20.399569454545453,
+      "dispatches": 28
+     },
+     {
+      "group": "copy last row",
+      "ms": 0.0012014933333333333,
+      "dispatches": 1
+     }
+    ],
+    "kv16": true
+   }
+  },
+  "q4": {
+   "bytesPerToken": 413032448,
+   "ladder": [
+    {
+     "key": "naive",
+     "name": "One thread per row",
+     "tokensPerSecond": 142.7608,
+     "prefillMs": 95.2,
+     "tokens": 128,
+     "gbPerSecond": 58.9648,
+     "dispatches": 511
+    },
+    {
+     "key": "loop",
+     "name": "+ queue tokens on the GPU",
+     "tokensPerSecond": 177.0528,
+     "prefillMs": 93,
+     "tokens": 128,
+     "gbPerSecond": 73.1286,
+     "dispatches": 511
+    },
+    {
+     "key": "tiled",
+     "name": "+ workgroup matrix kernel",
+     "tokensPerSecond": 212.4101,
+     "prefillMs": 77.5,
+     "tokens": 128,
+     "gbPerSecond": 87.7323,
+     "dispatches": 511
+    },
+    {
+     "key": "fused",
+     "name": "+ fused kernels",
+     "tokensPerSecond": 275.6675,
+     "prefillMs": 59.2,
+     "tokens": 128,
+     "gbPerSecond": 113.8596,
+     "dispatches": 202
+    },
+    {
+     "key": "subgroup",
+     "name": "+ subgroup matrix kernel",
+     "tokensPerSecond": 359.7734,
+     "prefillMs": 47.9,
+     "tokens": 128,
+     "gbPerSecond": 148.5981,
+     "dispatches": 202
+    }
+   ],
+   "noCache": {
+    "key": "nocache",
+    "name": "Best kernels, no KV cache",
+    "tokensPerSecond": 11.6275,
+    "prefillMs": 47.2,
+    "tokens": 32,
+    "gbPerSecond": null,
+    "dispatches": 202
+   },
+   "profiles": [
+    {
+     "stepMs": 2.7918336,
+     "dispatches": 202,
+     "groups": [
+      {
+       "group": "embedding lookup",
+       "ms": 0.0016602453333333335,
+       "dispatches": 1
+      },
+      {
+       "group": "q, k, v projections",
+       "ms": 0.42477037037037035,
+       "dispatches": 28
+      },
+      {
+       "group": "q/k norm, RoPE, cache write",
+       "ms": 0.08192,
+       "dispatches": 28
+      },
+      {
+       "group": "attention",
+       "ms": 0.30583466666666664,
+       "dispatches": 56
+      },
+      {
+       "group": "output projection",
+       "ms": 0.2245214814814815,
+       "dispatches": 28
+      },
+      {
+       "group": "MLP gate and up",
+       "ms": 0.5461333333333334,
+       "dispatches": 28
+      },
+      {
+       "group": "MLP down",
+       "ms": 0.30401422222222224,
+       "dispatches": 28
+      },
+      {
+       "group": "output scores",
+       "ms": 0.6318544213333332,
+       "dispatches": 1
+      },
+      {
+       "group": "pick next token",
+       "ms": 0.016777215999999998,
+       "dispatches": 3
+      },
+      {
+       "group": "next position",
+       "ms": 0.0010922666666666667,
+       "dispatches": 1
+      }
+     ],
+     "contextLength": 128,
+     "kv16": true
+    },
+    {
+     "stepMs": 4.006434133333333,
+     "dispatches": 202,
+     "groups": [
+      {
+       "group": "embedding lookup",
+       "ms": 0.001572864,
+       "dispatches": 1
+      },
+      {
+       "group": "q, k, v projections",
+       "ms": 0.46239288888888885,
+       "dispatches": 28
+      },
+      {
+       "group": "q/k norm, RoPE, cache write",
+       "ms": 0.08252681481481482,
+       "dispatches": 28
+      },
+      {
+       "group": "attention",
+       "ms": 1.4041694814814816,
+       "dispatches": 56
+      },
+      {
+       "group": "output projection",
+       "ms": 0.21966696296296298,
+       "dispatches": 28
+      },
+      {
+       "group": "MLP gate and up",
+       "ms": 0.5813285925925926,
+       "dispatches": 28
+      },
+      {
+       "group": "MLP down",
+       "ms": 0.30219377777777773,
+       "dispatches": 28
+      },
+      {
+       "group": "output scores",
+       "ms": 0.6327719253333333,
+       "dispatches": 1
+      },
+      {
+       "group": "pick next token",
+       "ms": 0.015925248,
+       "dispatches": 3
+      },
+      {
+       "group": "next position",
+       "ms": 0.001179648,
+       "dispatches": 1
+      }
+     ],
+     "contextLength": 2000,
+     "kv16": true
+    },
+    {
+     "stepMs": 4.945783466666667,
+     "dispatches": 202,
+     "groups": [
+      {
+       "group": "embedding lookup",
+       "ms": 0.001572864,
+       "dispatches": 1
+      },
+      {
+       "group": "q, k, v projections",
+       "ms": 0.4071727407407408,
+       "dispatches": 28
+      },
+      {
+       "group": "q/k norm, RoPE, cache write",
+       "ms": 0.08434725925925925,
+       "dispatches": 28
+      },
+      {
+       "group": "attention",
+       "ms": 2.3847822222222224,
+       "dispatches": 56
+      },
+      {
+       "group": "output projection",
+       "ms": 0.21966696296296298,
+       "dispatches": 28
+      },
+      {
+       "group": "MLP gate and up",
+       "ms": 0.5564491851851852,
+       "dispatches": 28
+      },
+      {
+       "group": "MLP down",
+       "ms": 0.2979460740740741,
+       "dispatches": 28
+      },
+      {
+       "group": "output scores",
+       "ms": 0.646381568,
+       "dispatches": 1
+      },
+      {
+       "group": "pick next token",
+       "ms": 0.017235968,
+       "dispatches": 3
+      },
+      {
+       "group": "next position",
+       "ms": 0.0011578026666666666,
+       "dispatches": 1
+      }
+     ],
+     "contextLength": 2000,
+     "kv16": false
+    }
+   ],
+   "prefill": [
+    {
+     "tokens": 64,
+     "serialMs": 155,
+     "batchedMs": 34
+    },
+    {
+     "tokens": 256,
+     "serialMs": 564.5999999940395,
+     "batchedMs": 113.79999999701977
+    },
+    {
+     "tokens": 1024,
+     "serialMs": 2364.5,
+     "batchedMs": 517.4000000059605
+    }
+   ],
+   "prefillProfile": {
+    "batchMs": 111.82626133333333,
+    "positions": 256,
+    "dispatches": 254,
+    "groups": [
+     {
+      "group": "embedding lookup",
+      "ms": 0.003822933333333333,
+      "dispatches": 1
+     },
+     {
+      "group": "norms",
+      "ms": 0.5779083636363637,
+      "dispatches": 56
+     },
+     {
+      "group": "q, k, v projections",
+      "ms": 26.762519272727275,
+      "dispatches": 28
+     },
+     {
+      "group": "q/k norm, RoPE, cache write",
+      "ms": 1.8499025454545455,
+      "dispatches": 28
+     },
+     {
+      "group": "attention",
+      "ms": 5.752273454545454,
+      "dispatches": 28
+     },
+     {
+      "group": "output projection",
+      "ms": 14.373236363636364,
+      "dispatches": 28
+     },
+     {
+      "group": "MLP gate and up",
+      "ms": 40.525079272727275,
+      "dispatches": 56
+     },
+     {
+      "group": "MLP down",
+      "ms": 21.406440727272727,
+      "dispatches": 28
+     },
+     {
+      "group": "copy last row",
+      "ms": 0.0012014933333333333,
+      "dispatches": 1
+     }
+    ],
+    "kv16": true
+   }
+  },
+  "bf16": {
+   "bytesPerToken": 1191968768,
+   "ladder": [
+    {
+     "key": "naive",
+     "name": "One thread per row",
+     "tokensPerSecond": 83.3224,
+     "prefillMs": 175.9,
+     "tokens": 128,
+     "gbPerSecond": 99.3177,
+     "dispatches": 511
+    },
+    {
+     "key": "loop",
+     "name": "+ queue tokens on the GPU",
+     "tokensPerSecond": 92.5926,
+     "prefillMs": 177.1,
+     "tokens": 128,
+     "gbPerSecond": 110.3675,
+     "dispatches": 511
+    },
+    {
+     "key": "tiled",
+     "name": "+ workgroup matrix kernel",
+     "tokensPerSecond": 142.8893,
+     "prefillMs": 110.7,
+     "tokens": 128,
+     "gbPerSecond": 170.3196,
+     "dispatches": 511
+    },
+    {
+     "key": "fused",
+     "name": "+ fused kernels",
+     "tokensPerSecond": 173.3315,
+     "prefillMs": 93.3,
+     "tokens": 128,
+     "gbPerSecond": 206.6058,
+     "dispatches": 202
+    },
+    {
+     "key": "subgroup",
+     "name": "+ subgroup matrix kernel",
+     "tokensPerSecond": 187.1224,
+     "prefillMs": 86.1,
+     "tokens": 128,
+     "gbPerSecond": 223.0441,
+     "dispatches": 202
+    }
+   ],
+   "noCache": {
+    "key": "nocache",
+    "name": "Best kernels, no KV cache",
+    "tokensPerSecond": 6.3355,
+    "prefillMs": 88.1,
+    "tokens": 32,
+    "gbPerSecond": null,
+    "dispatches": 202
+   },
+   "profiles": [
+    {
+     "stepMs": 5.352106666666667,
+     "dispatches": 202,
+     "groups": [
+      {
+       "group": "embedding lookup",
+       "ms": 0.0014854826666666667,
+       "dispatches": 1
+      },
+      {
+       "group": "q, k, v projections",
+       "ms": 0.9836468148148149,
+       "dispatches": 28
+      },
+      {
+       "group": "q/k norm, RoPE, cache write",
+       "ms": 0.08374044444444444,
+       "dispatches": 28
+      },
+      {
+       "group": "attention",
+       "ms": 0.3034074074074074,
+       "dispatches": 56
+      },
+      {
+       "group": "output projection",
+       "ms": 0.5261084444444445,
+       "dispatches": 28
+      },
+      {
+       "group": "MLP gate and up",
+       "ms": 1.3974945185185186,
+       "dispatches": 28
+      },
+      {
+       "group": "MLP down",
+       "ms": 0.7342459259259259,
+       "dispatches": 28
+      },
+      {
+       "group": "output scores",
+       "ms": 1.1739900586666665,
+       "dispatches": 1
+      },
+      {
+       "group": "pick next token",
+       "ms": 0.015728640000000002,
+       "dispatches": 3
+      },
+      {
+       "group": "next position",
+       "ms": 0.001179648,
+       "dispatches": 1
+      }
+     ],
+     "contextLength": 128,
+     "kv16": true
+    },
+    {
+     "stepMs": 6.3613610666666665,
+     "dispatches": 202,
+     "groups": [
+      {
+       "group": "embedding lookup",
+       "ms": 0.0015073279999999998,
+       "dispatches": 1
+      },
+      {
+       "group": "q, k, v projections",
+       "ms": 0.9757582222222223,
+       "dispatches": 28
+      },
+      {
+       "group": "q/k norm, RoPE, cache write",
+       "ms": 0.0855608888888889,
+       "dispatches": 28
+      },
+      {
+       "group": "attention",
+       "ms": 1.3883922962962965,
+       "dispatches": 56
+      },
+      {
+       "group": "output projection",
+       "ms": 0.5170062222222223,
+       "dispatches": 28
+      },
+      {
+       "group": "MLP gate and up",
+       "ms": 1.4211602962962961,
+       "dispatches": 28
+      },
+      {
+       "group": "MLP down",
+       "ms": 0.7761161481481481,
+       "dispatches": 28
+      },
+      {
+       "group": "output scores",
+       "ms": 1.173291008,
+       "dispatches": 1
+      },
+      {
+       "group": "pick next token",
+       "ms": 0.015794176,
+       "dispatches": 3
+      },
+      {
+       "group": "next position",
+       "ms": 0.001179648,
+       "dispatches": 1
+      }
+     ],
+     "contextLength": 2000,
+     "kv16": true
+    },
+    {
+     "stepMs": 7.4623658666666675,
+     "dispatches": 202,
+     "groups": [
+      {
+       "group": "embedding lookup",
+       "ms": 0.0015073279999999998,
+       "dispatches": 1
+      },
+      {
+       "group": "q, k, v projections",
+       "ms": 0.9587674074074074,
+       "dispatches": 28
+      },
+      {
+       "group": "q/k norm, RoPE, cache write",
+       "ms": 0.08677451851851853,
+       "dispatches": 28
+      },
+      {
+       "group": "attention",
+       "ms": 2.3714322962962964,
+       "dispatches": 56
+      },
+      {
+       "group": "output projection",
+       "ms": 0.5352106666666666,
+       "dispatches": 28
+      },
+      {
+       "group": "MLP gate and up",
+       "ms": 1.4138785185185185,
+       "dispatches": 28
+      },
+      {
+       "group": "MLP down",
+       "ms": 0.740314074074074,
+       "dispatches": 28
+      },
+      {
+       "group": "output scores",
+       "ms": 1.1935197866666667,
+       "dispatches": 1
+      },
+      {
+       "group": "pick next token",
+       "ms": 0.015728640000000002,
+       "dispatches": 3
+      },
+      {
+       "group": "next position",
+       "ms": 0.001179648,
+       "dispatches": 1
+      }
+     ],
+     "contextLength": 2000,
+     "kv16": false
+    }
+   ],
+   "prefill": [
+    {
+     "tokens": 64,
+     "serialMs": 285.6000000089407,
+     "batchedMs": 34.5
+    },
+    {
+     "tokens": 256,
+     "serialMs": 1085.699999988079,
+     "batchedMs": 115.09999999403954
+    },
+    {
+     "tokens": 1024,
+     "serialMs": 4441,
+     "batchedMs": 521.6000000089407
+    }
+   ],
+   "prefillProfile": {
+    "batchMs": 113.0496,
+    "positions": 256,
+    "dispatches": 254,
+    "groups": [
+     {
+      "group": "embedding lookup",
+      "ms": 0.00425984,
+      "dispatches": 1
+     },
+     {
+      "group": "norms",
+      "ms": 0.5779083636363637,
+      "dispatches": 56
+     },
+     {
+      "group": "q, k, v projections",
+      "ms": 27.251060363636363,
+      "dispatches": 28
+     },
+     {
+      "group": "q/k norm, RoPE, cache write",
+      "ms": 1.8528814545454546,
+      "dispatches": 28
+     },
+     {
+      "group": "attention",
+      "ms": 5.707589818181818,
+      "dispatches": 28
+     },
+     {
+      "group": "output projection",
+      "ms": 14.400046545454545,
+      "dispatches": 28
+     },
+     {
+      "group": "MLP gate and up",
+      "ms": 41.16256581818182,
+      "dispatches": 56
+     },
+     {
+      "group": "MLP down",
+      "ms": 21.859234909090908,
+      "dispatches": 28
+     },
+     {
+      "group": "copy last row",
+      "ms": 0.0010922666666666667,
+      "dispatches": 1
+     }
+    ],
+    "kv16": true
+   }
+  }
+ }
+}

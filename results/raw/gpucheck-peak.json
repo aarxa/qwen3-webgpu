@@ -1,0 +1,34 @@
+{
+ "device": "Apple M4 Pro",
+ "browser": "Chrome/156.0.8078.129",
+ "page": "web/gpucheck.html?peak",
+ "fmaPeak": {
+  "tflops": 6.03,
+  "runs": [
+   {
+    "chains": 8,
+    "workgroup": 64,
+    "ms": 92.9,
+    "tflops": 5.92
+   },
+   {
+    "chains": 8,
+    "workgroup": 256,
+    "ms": 94,
+    "tflops": 5.85
+   },
+   {
+    "chains": 16,
+    "workgroup": 64,
+    "ms": 182.2,
+    "tflops": 6.03
+   },
+   {
+    "chains": 16,
+    "workgroup": 256,
+    "ms": 188.5,
+    "tflops": 5.83
+   }
+  ]
+ }
+}

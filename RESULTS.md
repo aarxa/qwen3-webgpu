@@ -1,0 +1,268 @@
+# Results
+
+All numbers come from an Apple M4 Pro (16-core GPU, 273 GB/s peak memory bandwidth) in
+Chrome 156, recorded with `web/bench.html` and `web/tune.html`. The raw runs are in `results/raw/`,
+merged into `results/reference.json` by `tools/make_reference.py`.
+
+**Method.**
+
+- **Decode speed:** 128 new tokens after a 19-token chat prompt, with EOS ignored so every run is
+  the same length. One warm-up run, then the median of 3. Tokens/s counts from the first new token
+  to the last. The ladder in section 2 was recorded before the 16-bit KV cache and the batched
+  prompt existed; neither changes decode at this short context (section 3).
+- **Time to first token:** from calling `generate` to the first token being chosen, for prompts of
+  64, 256 and 1,024 tokens, with each prompt path. One warm-up run, then the median of 3.
+- **Per-kernel times:** GPU timestamp queries around many repetitions of one job's dispatches, at a
+  fixed context length. These come from separate runs (`bench.html?profile`, saved as
+  `results/raw/bench-<format>-profile.json`), along with the prompt timings.
+  `results/raw/bench-<format>.json` also holds the profiles taken with the original ladder run
+  (32-bit cache); `make_reference.py` replaces them with the later ones.
+- **Bandwidth:** "weight bandwidth" is the bytes of weights read per token × tokens/s. It ignores
+  the KV cache and activations, which are small at short contexts.
+- **Repeatability:** the decode ladder was run twice in full; the second set landed within 1% of
+  these on the fastest setup and within 4% on every rung. GPU timestamps depend less on what else
+  the machine is doing than tokens/s does, but not entirely: across runs, the whole 8-bit step at
+  128 positions has measured between 3.35 and 3.71 ms. The tables use runs where the whole step and
+  the sum of its parts agree to within 5% (10% at 4 bits, where the gap is consistent from run to
+  run; see section 3). Tuning sweeps vary by a few percent between runs.
+
+## 1. Headline
+
+| Weights | Read per token | Tokens/s | Weight bandwidth | Same top token as 16-bit | KL divergence |
+| --- | --- | --- | --- | --- | --- |
+| 16-bit | 1,192 MB | 187 | 223 GB/s (82%) | 100% | 0 |
+| 8-bit | 633 MB | 292 | 185 GB/s (68%) | 97.5% | 0.002 |
+| 4-bit | 413 MB | 360 | 149 GB/s (54%) | 82.4% | 0.267 |
+
+The bandwidth ceilings are 229 tokens/s for 16-bit, 431 for 8-bit and 661 for 4-bit. 16-bit gets
+closest because its matrices are the biggest: each kernel spends longer streaming and
+proportionally less time starting up and winding down (section 4).
+
+A 256-token prompt is read in 110–115 ms in every format, 5–9× faster than one position at a time
+(section 6).
+
+For reference, WebLLM's chat app (`Qwen3-0.6B-q4f16_1-MLC`) reported 105–111 tokens/s decode on
+the same machine for the prompt "Write a short story about a lighthouse keeper.", against 338–353
+for this engine's explainer page at 4 bits. Each number is that app's own readout, so this is not a
+controlled comparison: the clocks and answer lengths differ, WebLLM's 4-bit model is smaller (335 MB,
+with a 4-bit output table, against 413 MB), and WebLLM wasn't profiled. The runs are in `results/raw/webllm-comparison.json`.
+
+## 2. One speed-up at a time
+
+Each rung adds one idea to the one above. Every rung produces the same tokens; `web/test.html`
+checks that for every setup. Each cell is tokens/s, with weight bandwidth in brackets.
+
+| Setup | 16-bit | 8-bit | 4-bit | Dispatches per token |
+| --- | --- | --- | --- | --- |
+| One thread per row; CPU waits for each token | 83 (99 GB/s) | 129 (81 GB/s) | 143 (59 GB/s) | 511 |
+| + keep the loop on the GPU, 12 tokens queued | 93 (110 GB/s) | 153 (97 GB/s) | 177 (73 GB/s) | 511 |
+| + workgroup matrix kernel | 143 (170 GB/s) | 182 (115 GB/s) | 212 (88 GB/s) | 511 |
+| + fused kernels, split-context attention | 173 (207 GB/s) | 236 (149 GB/s) | 276 (114 GB/s) | 202 |
+| + subgroup matrix kernel | 187 (223 GB/s) | 292 (185 GB/s) | 360 (149 GB/s) | 202 |
+| Best kernels, no KV cache | 6.3 | 9.4 | 11.6 | 202 per position |
+
+From the first rung to the last: 2.25× (16-bit), 2.27× (8-bit), 2.52× (4-bit).
+
+What each rung changes:
+
+- **One thread per row.** Each thread computes one output of a matrix × vector product by itself.
+  Its loads are strided across rows, so neighbouring threads never read neighbouring memory.
+- **Keep the loop on the GPU.** The position counter, the attention dispatch size and the chosen
+  token all live in GPU buffers. An `advance` kernel moves to the next position, and
+  `dispatchWorkgroupsIndirect` sizes attention from a GPU-written buffer. The CPU queues 3 batches
+  of 4 tokens and only reads back token ids, so the GPU never waits on JavaScript.
+- **Workgroup matrix kernel.** 32 to 64 threads share a row and make 16-byte loads. The input
+  vector is staged in workgroup memory, and a shared-memory tree sums each row.
+- **Fused kernels.** Several small kernels fold into their neighbours:
+  - RMSNorm folds into the following matrix kernel: scale by `1/rms` at the end.
+  - Residual adds fold into the output-projection and down-projection kernels.
+  - SiLU(gate) × up folds into the gate/up kernel.
+  - Per-head norm, RoPE and the KV-cache write become one kernel.
+
+  Attention becomes two kernels split along the context, instead of three kernels with one
+  workgroup per head.
+- **Subgroup matrix kernel.** A 32-lane subgroup owns a few whole rows. Each lane holds its slice
+  of x in registers and takes chunks i, i+32, … of every row. One `subgroupAdd` per row finishes
+  it, with no shared memory and no barriers, and each thread has several 16-byte loads in flight.
+  The fused RMSNorm's sum of squares is one more `subgroupAdd`.
+
+Without a KV cache, every new token reruns the whole sequence. That is 31× slower here even with
+the best kernels, and the gap grows with every token.
+
+## 3. Where the time goes
+
+8-bit weights, fastest settings, one token. The GB/s column is bytes read divided by time; for
+attention the bytes are the KV cache: 229 MB at 2,000 positions in 16 bits, 459 MB in 32.
+
+| Job | Dispatches | 128, 16-bit cache | GB/s | 2,000, 16-bit cache | GB/s | 2,000, 32-bit cache | GB/s |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Embedding lookup | 1 | 0.002 ms | | 0.001 ms | | 0.002 ms | |
+| Q, K, V projections | 28 | 0.604 ms | 206 | 0.570 ms | 219 | 0.587 ms | 212 |
+| Q/K norm, RoPE, cache write | 28 | 0.085 ms | | 0.085 ms | | 0.080 ms | |
+| Attention | 56 | 0.301 ms | 49 | 1.428 ms | 161 | 2.381 ms | 193 |
+| Attention output projection | 28 | 0.313 ms | 199 | 0.310 ms | 201 | 0.310 ms | 201 |
+| MLP gate and up | 28 | 0.800 ms | 234 | 0.796 ms | 235 | 0.806 ms | 232 |
+| MLP down | 28 | 0.458 ms | 205 | 0.473 ms | 198 | 0.447 ms | 210 |
+| Output scores (151,936 rows) | 1 | 0.642 ms | 258 | 0.635 ms | 260 | 0.633 ms | 261 |
+| Pick next token | 3 | 0.016 ms | | 0.016 ms | | 0.016 ms | |
+| Next position | 1 | 0.001 ms | | 0.001 ms | | 0.001 ms | |
+| **Whole token** | 202 | **3.38 ms** | | **4.33 ms** | | **5.35 ms** | |
+
+The jobs timed separately add up to 3.22, 4.32 and 5.26 ms. The rest is the GPU switching between
+kernels. At 128 positions the whole step, 3.38 ms, is 296 tokens/s of GPU time, against 292
+measured end to end.
+
+What this says:
+
+- **Matrix × vector is 87% of a token at short contexts** (2.82 of the 3.22 ms of parts), and the
+  big output matrix runs at 94% of peak bandwidth. The small per-layer matrices (2–7 MB each)
+  reach 199–234 GB/s. Each dispatch pays a few microseconds of ramp-up and tail: for example, the
+  4.5 MB Q/K/V matrix takes 21.6 µs where streaming at the output matrix's 258 GB/s would take
+  17.3 µs.
+- **Attention is small at 128 positions but the biggest job at 2,000.** With a 32-bit cache it
+  reads 459 MB per token at 193 GB/s, which is already bandwidth-bound, so the fix is fewer bytes,
+  not a faster kernel.
+- **A 16-bit cache cuts attention at 2,000 positions from 2.38 to 1.43 ms,** and the whole token
+  from 5.35 to 4.33 ms: 187 → 231 tokens/s at that length. Halving the bytes didn't halve the
+  time, because part of attention's cost is fixed. At 128 positions it takes 0.30 ms while reading
+  only 15 MB. Without that part, the time that grows with context went from 2.08 to 1.13 ms, 1.84×.
+- **Before the split-context rewrite, attention took 1.41 ms at 128 positions.** It used one
+  workgroup per head walking every position, plus a separate softmax pass. The two-pass chunked
+  version takes 0.37 ms with the same 32-bit cache (the ladder run in `results/raw/bench-q8.json`)
+  and 0.30 ms with a 16-bit one.
+
+The same comparison for every format, at 2,000 positions:
+
+| Weights | Attention, 32-bit cache | Attention, 16-bit cache | Token, 32-bit cache | Token, 16-bit cache |
+| --- | --- | --- | --- | --- |
+| 16-bit | 2.37 ms | 1.39 ms | 7.46 ms | 6.36 ms |
+| 8-bit | 2.38 ms | 1.43 ms | 5.35 ms | 4.33 ms |
+| 4-bit | 2.38 ms | 1.40 ms | 4.95 ms | 4.01 ms |
+
+Attention doesn't depend on the weight format, so it takes the same time in all three. At 4 bits
+the whole step runs 7–10% longer than its parts, in every run so far. Its kernels are shorter, so
+the switches between them weigh more.
+
+## 4. Tuning the subgroup kernel
+
+`web/tune.html` times the subgroup kernel for every matrix shape, with 1, 2, 4 or 8 rows per
+subgroup and 32 to 256 threads per workgroup. Each shape gets 28 separate copies, like the 28
+layers, so the GPU's caches can't hold a small matrix between repetitions and flatter it. The
+sweeps are in `results/raw/tune-<format>.json`.
+
+8-bit, in GB/s:
+
+| Matrix | Engine's setting (rows, threads) | At that setting | Best in the sweep | Best with 8 rows |
+| --- | --- | --- | --- | --- |
+| Q, K, V (4,096 × 1,024) | 2, 64 | 212 | 214 (2 rows, 256 threads) | 144 |
+| Output projection (1,024 × 2,048) | 2, 64 | 187 | 205 (2, 32) | 107 |
+| Gate + up (2 × 3,072 × 1,024) | 1 (2 rows read), 64 | 225 | 231 (1, 32) | 126 |
+| Down (1,024 × 3,072) | 2, 64 | 196 | 213 (2, 256) | 122 |
+| Output scores (151,936 × 1,024) | 4, 128 | 260 | 263 (2, 256) | 245 |
+
+The engine picks the row count with one rule: each lane should load about 64 bytes of weights per
+step (128 for the huge output matrix). Below that, too few loads are in flight to cover memory
+latency; above it, register pressure cuts occupancy. At 8 and 4 bits the rule's row count is the
+best row count for every per-layer matrix. At 16 bits it is within 3% of the best. The one clear
+miss is a 4-bit output table, where 4 rows (241 GB/s) beat the rule's 8 (205), but the engine
+doesn't use one: its 4-bit model keeps the output table in 8 bits.
+
+Threads per workgroup mattered less, and not consistently: the best count changed from shape to
+shape and between runs. The engine uses 64, or 128 for the output matrix, which came within 12%
+of the best in every case. `sgConfig()` in `kernels.js` encodes both choices.
+
+## 5. Quantization quality
+
+`tools/quant_eval.py` compares each format with the 16-bit model at every one of the 199 prompt
+positions of four test prompts. It also counts how many greedy tokens match before the first
+difference, out of 40 per prompt (7 and 14 for the two short prompts).
+
+| Format | Bits per weight | Same top token | KL divergence | Greedy tokens matching |
+| --- | --- | --- | --- | --- |
+| 8-bit, searched scales | 8.5 | 97.5% | 0.002 | 7/7, 14/14, 40/40, 40/40 |
+| 4-bit, searched scales, 8-bit output table (shipped) | 4.5 | 82.4% | 0.267 | 7/7, 1/14, 40/40, 4/40 |
+| 4-bit, plain rounding | 4.5 | 76.4% | 0.290 | 7/7, 1/14, 3/40, 4/40 |
+| 4-bit, 4-bit output table too | 4.5 | 79.9% | 0.291 | 7/7, 1/14, 40/40, 7/40 |
+
+The per-group scale search tries 17 multiples (0.75 to 1.15) of the plain "largest weight maps to
+the end of the range" scale and keeps the one with the least squared error. It is worth 6 points of
+top-1 agreement at 4 bits. Even so, 4 bits is a real quality loss on a model this small, so 8-bit
+is the default.
+
+## 6. Reading the prompt
+
+Decode reads every weight once per token. A prompt doesn't have to: its positions are all known up
+front, so they go through the model in batches of up to 256, and matrix × vector becomes matrix ×
+matrix. Time to first token, one position at a time → batched:
+
+| Prompt | 16-bit weights | 8-bit | 4-bit |
+| --- | --- | --- | --- |
+| 64 tokens | 286 → 35 ms (8.3×) | 189 → 32 ms (5.9×) | 155 → 34 ms (4.6×) |
+| 256 tokens | 1,086 → 115 ms (9.4×) | 695 → 110 ms (6.3×) | 565 → 114 ms (5.0×) |
+| 1,024 tokens | 4,441 → 522 ms (8.5×) | 2,894 → 506 ms (5.7×) | 2,365 → 517 ms (4.6×) |
+
+One position at a time is memory-bound, so it scales with the bytes of weights. Batched, the time
+barely depends on the format. The weights are decoded to 32-bit floats on their way into workgroup
+memory, so the arithmetic is the same in every format, and the arithmetic is now the limit. That
+is why the speed-up is largest for 16-bit weights.
+
+How the prompt goes through:
+
+- **`matmul`** tiles the output into 64 positions × 64 outputs per workgroup. Each step, 256
+  threads copy a 64 × 32 slice of the input and of the weights into workgroup memory, decoding the
+  weights on the way. Each thread then accumulates a 4 × 4 block of outputs, strided 16 apart so
+  that neighbouring threads read neighbouring words. RMSNorm runs as its own small kernel here, and
+  the residual add folds into the output and down projections.
+- **`attnPrefill`** gives each (position, KV head) a 32-lane subgroup. It walks the causal range
+  with an online softmax and writes the two query heads that share the KV head.
+- **The KV cache** is written for every position in the batch, by the same per-head norm and RoPE
+  code as decode. After the last batch, one head-only step picks the first token.
+- **Batch state.** Each batch's first position and length go in a small buffer, written with
+  `queue.writeBuffer` before that batch's submit. Queue order makes this safe without waiting.
+
+One batch of 256 positions, 8-bit weights, 108.6 ms and 254 dispatches:
+
+| Job | Dispatches | Time | TFLOPS |
+| --- | --- | --- | --- |
+| RMSNorm | 56 | 0.58 ms | |
+| Q, K, V projections | 28 | 26.17 ms | 2.30 |
+| Q/K norm, RoPE, cache write | 28 | 1.81 ms | |
+| Attention (causal) | 28 | 5.67 ms | |
+| Attention output projection | 28 | 14.01 ms | 2.15 |
+| MLP gate and up (and SiLU × up) | 56 | 39.45 ms | 2.29 |
+| MLP down | 28 | 20.40 ms | 2.21 |
+| Embedding lookup, copy last row | 2 | 0.005 ms | |
+
+Matrix work is 225 GFLOP per batch, and matrix × matrix is 92% of the time, at 2.25 TFLOPS
+overall. (The gate and up time includes the small SiLU kernel, which the TFLOPS figure doesn't
+count, so that row reads slightly low.) Memory isn't the limit: each weight is read once per
+64-position tile, 1.87 GB per batch, about 19 GB/s. Nor is arithmetic: `web/gpucheck.html?peak`
+measures this GPU's 32-bit multiply-add throughput at 6.0 TFLOPS
+(`results/raw/gpucheck-peak.json`), so the kernel reaches 37% of
+it. The likely limit is workgroup memory: each thread loads 8 values from it for every 16
+multiply-adds.
+
+## 7. Next steps, with expected gains
+
+These are estimates, not measurements.
+
+- **A faster prompt kernel.** Bigger register tiles (8 × 8 outputs per thread instead of 4 × 4)
+  double the multiply-adds per workgroup-memory load. Subgroup matrix operations would hand
+  the tile to the hardware's matrix units, but they aren't among the features this Chrome offers
+  yet. Either
+  could move the kernel from 2.25 TFLOPS toward the GPU's 6.0; the first is a contained change
+  to `matmul`.
+- **Fewer, bigger dispatches.** Running Q/K/V and the gate/up/down matrices of a layer in one
+  persistent kernel would recover part of the start-up and tail cost on each small matrix. If
+  every matrix streamed at the 258 GB/s the output matrix already reaches, an 8-bit token would
+  take about 3.0 ms: about 330 tokens/s.
+- **Speculative decoding.** A smaller draft proposes several tokens and Qwen3-0.6B verifies them in
+  one batched pass. The prompt kernels make the verification pass possible; it needs a tile shape
+  suited to a handful of positions rather than 64.
+- **The same kernels on an NVIDIA GPU.** `cuda/` has the subgroup kernel ported to CUDA, with a
+  benchmark over these matrix shapes. It hasn't been run yet.
+
+Two earlier estimates can now be checked. The 16-bit cache was expected to take a token at 2,000
+positions from 5.44 to about 4.3 ms; it measured 4.33 ms (against 5.35 ms for the 32-bit cache in
+the same run). Batched prefill was expected to bring a 500-token prompt from about 1.7 s to well
+under 0.3 s; 256 tokens now take 0.11 s and 1,024 take 0.51 s.

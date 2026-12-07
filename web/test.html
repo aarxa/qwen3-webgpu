@@ -1,0 +1,12 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Engine tests</title>
+<style>
+  body { font: 13px/1.5 ui-monospace, Menlo, monospace; margin: 24px; background: #fff; color: #000; }
+  .pass { color: #0a0; } .fail { color: #c00; }
+</style>
+<h1>Engine tests: GPU vs Hugging Face</h1>
+<p>Runs every answer-key prompt through each kernel setup and compares layers, scores and generated tokens.
+Add <code>?format=q8</code> or <code>?format=q4</code> to test the 8-bit or 4-bit weights.</p>
+<pre id="log"></pre>
+<script type="module" src="test.js"></script>

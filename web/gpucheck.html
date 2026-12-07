@@ -1,0 +1,63 @@
+<!doctype html><meta charset="utf-8"><title>gpu check</title><pre id="out">checking…</pre>
+<script type="module">
+// What this browser's GPU offers: adapter, features, limits.
+// With ?peak, also its 32-bit floating-point throughput: each thread runs independent chains of
+// vec4 fma, so nothing waits on memory. The prompt kernel's TFLOPS in RESULTS.md section 6 is
+// compared with this number.
+const out = document.getElementById("out");
+const r = {};
+r.hasGPU = !!navigator.gpu;
+if (navigator.gpu) {
+  const a = await navigator.gpu.requestAdapter({ powerPreference: "high-performance" });
+  r.adapter = !!a;
+  if (a) {
+    r.info = a.info ? { vendor: a.info.vendor, architecture: a.info.architecture, description: a.info.description } : null;
+    r.features = [...a.features].sort();
+    const L = a.limits;
+    r.limits = { maxBufferSize: L.maxBufferSize, maxStorageBufferBindingSize: L.maxStorageBufferBindingSize, maxComputeWorkgroupStorageSize: L.maxComputeWorkgroupStorageSize, maxComputeInvocationsPerWorkgroup: L.maxComputeInvocationsPerWorkgroup, maxComputeWorkgroupsPerDimension: L.maxComputeWorkgroupsPerDimension, maxStorageBuffersPerShaderStage: L.maxStorageBuffersPerShaderStage, subgroupMinSize: L.subgroupMinSize, subgroupMaxSize: L.subgroupMaxSize };
+    if (new URLSearchParams(location.search).has("peak")) {
+      out.textContent = "measuring fma throughput…";
+      r.fmaPeak = await fmaPeak(await a.requestDevice());
+    }
+  }
+}
+r.ua = navigator.userAgent;
+window.__gpucheck = r;
+out.textContent = JSON.stringify(r, null, 2);
+
+async function fmaPeak(device) {
+  const THREADS = 1 << 20, ITERS = 2048, REPS = 4;
+  const runs = [];
+  for (const ACC of [8, 16]) for (const WG of [64, 256]) {
+    const each = (f) => Array.from({ length: ACC }, (_, i) => f(i));
+    const code = `@group(0) @binding(0) var<storage, read_write> o: array<vec4<f32>>;
+@compute @workgroup_size(${WG}) fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
+  ${each((i) => `var a${i} = vec4<f32>(f32(gid.x) * 1e-9 + ${i}.0);`).join(" ")}
+  let m = vec4<f32>(0.99999); let c = vec4<f32>(1e-6);
+  for (var i = 0u; i < ${ITERS}u; i++) { ${each((i) => `a${i} = fma(a${i}, m, c);`).join(" ")} }
+  o[gid.x] = ${each((i) => `a${i}`).join(" + ")};
+}`;
+    const pipe = await device.createComputePipelineAsync({ layout: "auto", compute: { module: device.createShaderModule({ code }), entryPoint: "main" } });
+    const buf = device.createBuffer({ size: THREADS * 16, usage: GPUBufferUsage.STORAGE });
+    const bg = device.createBindGroup({ layout: pipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: buf } }] });
+    const run = async (reps) => {
+      const enc = device.createCommandEncoder();
+      const pass = enc.beginComputePass();
+      pass.setPipeline(pipe); pass.setBindGroup(0, bg);
+      for (let k = 0; k < reps; k++) pass.dispatchWorkgroups(THREADS / WG);
+      pass.end();
+      const t0 = performance.now();
+      device.queue.submit([enc.finish()]);
+      await device.queue.onSubmittedWorkDone();
+      return performance.now() - t0;
+    };
+    await run(1);
+    let ms = Infinity;
+    for (let k = 0; k < 3; k++) ms = Math.min(ms, await run(REPS));
+    const flops = THREADS * ITERS * ACC * 4 * 2 * REPS; // 4 lanes × (multiply + add)
+    runs.push({ chains: ACC, workgroup: WG, ms: +ms.toFixed(1), tflops: +(flops / ms / 1e9).toFixed(2) });
+    buf.destroy();
+  }
+  return { tflops: Math.max(...runs.map((x) => x.tflops)), runs };
+}
+</script>

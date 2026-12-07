@@ -1,0 +1,6 @@
+models/
+__pycache__/
+.DS_Store
+.claude/
+LAUNCH.md
+drafts/

@@ -1,0 +1,11 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Matrix kernel tuning</title>
+<style>body { font: 13px/1.5 ui-monospace, Menlo, monospace; margin: 24px; }</style>
+<h1>Matrix kernel tuning</h1>
+<p>Times the subgroup matrix kernel for every matrix shape in the model, with different numbers of
+rows per subgroup (RPS) and threads per workgroup. Each shape gets 28 separate copies (like the 28
+layers) so the GPU's cache can't make small matrices look faster than they are.
+Options: <code>?format=q8</code>, <code>q4</code> or <code>bf16</code>.</p>
+<pre id="log"></pre>
+<script type="module" src="tune.js"></script>
