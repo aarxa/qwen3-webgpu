@@ -1,5 +1,11 @@
 # Qwen3 in a browser tab, from scratch
 
+[![A language model, in this tab: tokens per second rising from 129 to 292 as each optimization is added](web/og.png)](https://aarxa.github.io/qwen3-webgpu/)
+
+**Try it: <https://aarxa.github.io/qwen3-webgpu/>.** It needs a browser with WebGPU, such as a
+recent Chrome or Edge on a desktop. The 8-bit weights are a 633 MB download from Hugging Face,
+kept by the browser after the first visit.
+
 An LLM inference engine written from scratch in WebGPU. It runs
 [Qwen3-0.6B](https://huggingface.co/Qwen/Qwen3-0.6B) on the GPU from inside a browser tab, at
 **292 tokens/s with 8-bit weights on an Apple M4 Pro**.

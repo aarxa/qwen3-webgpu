@@ -1,0 +1,81 @@
+<!doctype html>
+<!--
+  The link-preview image (web/og.png), 1200 × 630, in the explainer page's style. The numbers are
+  the 8-bit ladder from results/reference.json. Rebuild it from the project root with:
+
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless --hide-scrollbars \
+    --window-size=1200,630 --virtual-time-budget=8000 --screenshot=web/og.png tools/card.html
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>card</title>
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=IBM+Plex+Mono:wght@400;500&family=Instrument+Sans:wght@400;500&family=Instrument+Serif&display=block" rel="stylesheet">
+<style>
+  :root { --ground: #070d1a; --ink: #efede7; --ink-2: rgba(239, 237, 231, 0.64); --ink-3: rgba(239, 237, 231, 0.22); }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 1200px; height: 630px; overflow: hidden; background: var(--ground); color: var(--ink); }
+  body { font-family: "Instrument Sans", sans-serif; -webkit-font-smoothing: antialiased; display: flex; flex-direction: column; }
+  .mono { font-family: "IBM Plex Mono", monospace; }
+  header {
+    display: flex; justify-content: space-between; padding: 22px 56px 18px; border-bottom: 1px solid var(--ink);
+    font: 500 16px/1 "IBM Plex Mono", monospace; letter-spacing: 0.05em; text-transform: uppercase;
+  }
+  main { flex: 1; padding: 40px 56px 0; display: flex; flex-direction: column; }
+  h1 { font: 400 124px/0.9 "Anton", sans-serif; text-transform: uppercase; letter-spacing: -0.005em; margin: 0; }
+  .row { display: grid; grid-template-columns: 1fr 520px; gap: 48px; margin-top: 36px; align-items: start; }
+  .lede { font: 400 31px/1.22 "Instrument Serif", serif; margin: 0; }
+  footer {
+    display: flex; justify-content: space-between; padding: 16px 56px 20px; border-top: 1px solid var(--ink);
+    font: 500 14px/1 "IBM Plex Mono", monospace; letter-spacing: 0.05em; text-transform: uppercase; color: var(--ink-2);
+  }
+  .cap { font: 500 13px/1 "IBM Plex Mono", monospace; letter-spacing: 0.05em; text-transform: uppercase; color: var(--ink-2); margin-bottom: 12px; }
+  .bars { position: relative; }
+  .bar { display: grid; grid-template-columns: 196px 1fr; gap: 12px; align-items: center; height: 30px; }
+  .bar .lab { font: 14px/1.2 "Instrument Sans", sans-serif; white-space: nowrap; }
+  .bar .track { position: relative; height: 100%; display: flex; align-items: center; border-left: 1px solid var(--ink); }
+  .bar .fill { height: 15px; background: var(--ink); border-radius: 0 4px 4px 0; }
+  .bar .val { font: 500 14px/1 "IBM Plex Mono", monospace; margin-left: 8px; font-variant-numeric: tabular-nums; }
+  .bar.last .lab, .bar.last .val { font-weight: 600; }
+  .limit { position: absolute; top: -4px; bottom: -4px; border-left: 1px dashed var(--ink); }
+  .limit span {
+    position: absolute; top: -18px; right: 6px; white-space: nowrap;
+    font: 500 11px/1 "IBM Plex Mono", monospace; letter-spacing: 0.05em; text-transform: uppercase;
+  }
+</style>
+</head>
+<body>
+<header><span>Qwen3 / WebGPU / from scratch</span><span>aarxa.github.io/qwen3-webgpu</span></header>
+<main>
+  <h1>A language model,<br>in this tab</h1>
+  <div class="row">
+    <div>
+      <p class="lede">Qwen3-0.6B on your GPU. Every kernel, the tokenizer and the quantizer written by hand: no ML libraries, no runtime.</p>
+    </div>
+    <div>
+      <div class="cap">Tokens/s, 8-bit, Apple M4 Pro</div>
+      <div class="bars" id="bars"></div>
+    </div>
+  </div>
+</main>
+<footer><span>28 layers · 596M parameters · 32 compute shaders</span><span>checked against Hugging Face at every layer</span></footer>
+<script>
+  // 8-bit ladder (results/reference.json) and the memory limit, 273 GB/s / 633 MB per token.
+  const rungs = [["One thread per row", 129], ["+ queue tokens on the GPU", 153], ["+ workgroup kernel", 182],
+                 ["+ fused kernels", 236], ["+ subgroup kernel", 292]];
+  const LIMIT = 431, SCALE = 440, TRACK = 520 - 196 - 12;
+  const bars = document.getElementById("bars");
+  rungs.forEach(([lab, v], i) => {
+    const row = document.createElement("div");
+    row.className = "bar" + (i === rungs.length - 1 ? " last" : "");
+    row.innerHTML = `<div class="lab">${lab}</div><div class="track"><div class="fill" style="width:${(TRACK * v) / SCALE}px"></div><span class="val">${v}</span></div>`;
+    bars.append(row);
+  });
+  const lim = document.createElement("div");
+  lim.className = "limit";
+  lim.style.left = `${196 + 12 + (TRACK * LIMIT) / SCALE}px`;
+  lim.innerHTML = "<span>memory limit 431</span>";
+  bars.append(lim);
+</script>
+</body>
+</html>
