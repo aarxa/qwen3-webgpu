@@ -158,3 +158,9 @@ lessons/           notes that walk through each part of the code
   one position at a time.
 - The subgroup kernels need 32-wide subgroups; elsewhere the engine falls back to the workgroup
   kernels. Tested on Apple Silicon with Chrome.
+
+## License
+
+The code is MIT-licensed; see [LICENSE](LICENSE). Qwen3-0.6B and its tokenizer are from the Qwen
+team under Apache-2.0, and the 8- and 4-bit weights on Hugging Face keep that license. The answer
+keys in `golden/` and `web/test/` are outputs of that model and tokenizer.
