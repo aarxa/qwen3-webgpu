@@ -1,0 +1,161 @@
+# Google Colab, free T4 runtime, 2026-12-07.
+#   nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv
+#   nvcc --version | tail -2
+#   nvcc -O3 -arch=native -o matvec_q8 matvec_q8.cu && ./matvec_q8
+name, memory.total [MiB], driver_version
+Tesla T4, 15360 MiB, 580.82.07
+Cuda compilation tools, release 13.0, V13.0.88
+Build cuda_13.0.r13.0/compiler.36424714_0
+Tesla T4, sm_75, 320 GB/s peak memory bandwidth
+
+matrix                     kernel rows threads        us     GB/s  % peak rel. error
+q, k, v      4096 x 1024   naive     1      64     264.6       17      5%    1.4e-07
+q, k, v      4096 x 1024   warp      1      64      39.4      114     35%    9.6e-08
+q, k, v      4096 x 1024   warp      1     128      39.9      112     35%    9.6e-08
+q, k, v      4096 x 1024   warp      1     256      40.8      110     34%    9.6e-08
+q, k, v      4096 x 1024   warp      2      64      24.3      184     58%    9.6e-08
+q, k, v      4096 x 1024   warp      2     128      24.2      185     58%    9.6e-08
+q, k, v      4096 x 1024   warp      2     256      27.7      162     51%    9.6e-08
+q, k, v      4096 x 1024   warp      4      64      21.6      208     65%    9.6e-08
+q, k, v      4096 x 1024   warp      4     128      21.5      208     65%    9.6e-08
+q, k, v      4096 x 1024   warp      4     256      22.9      195     61%    9.6e-08
+q, k, v      4096 x 1024   warp      8      64      23.6      190     59%    9.6e-08
+q, k, v      4096 x 1024   warp      8     128      23.8      188     59%    9.6e-08
+q, k, v      4096 x 1024   warp      8     256      22.7      197     62%    9.6e-08
+q, k, v      4096 x 1024   dp4a      1      64      21.0      213     67%    4.0e-03
+q, k, v      4096 x 1024   dp4a      1     128      21.0      213     67%    4.0e-03
+q, k, v      4096 x 1024   dp4a      1     256      21.0      214     67%    4.0e-03
+q, k, v      4096 x 1024   dp4a      2      64      21.5      209     65%    4.0e-03
+q, k, v      4096 x 1024   dp4a      2     128      21.5      208     65%    4.0e-03
+q, k, v      4096 x 1024   dp4a      2     256      21.5      208     65%    4.0e-03
+q, k, v      4096 x 1024   dp4a      4      64      22.3      201     63%    4.0e-03
+q, k, v      4096 x 1024   dp4a      4     128      22.2      202     63%    4.0e-03
+q, k, v      4096 x 1024   dp4a      4     256      22.4      200     62%    4.0e-03
+q, k, v      4096 x 1024   dp4a      8      64      22.4      200     62%    4.0e-03
+q, k, v      4096 x 1024   dp4a      8     128      22.5      199     62%    4.0e-03
+q, k, v      4096 x 1024   dp4a      8     256      22.3      201     63%    4.0e-03
+  best naive: 1 rows/warp, 64 threads, 264.6 us, 17 GB/s
+  best warp : 4 rows/warp, 128 threads, 21.5 us, 208 GB/s
+  best dp4a : 1 rows/warp, 256 threads, 21.0 us, 214 GB/s
+
+output proj  1024 x 2048   naive     1      64     112.9       20      6%    1.9e-07
+output proj  1024 x 2048   warp      1      64      21.2      106     33%    1.1e-07
+output proj  1024 x 2048   warp      1     128      21.3      105     33%    1.1e-07
+output proj  1024 x 2048   warp      1     256      22.3      100     31%    1.1e-07
+output proj  1024 x 2048   warp      2      64      12.8      174     54%    1.1e-07
+output proj  1024 x 2048   warp      2     128      13.7      164     51%    1.1e-07
+output proj  1024 x 2048   warp      2     256      15.1      148     46%    1.1e-07
+output proj  1024 x 2048   warp      4      64      12.5      180     56%    1.1e-07
+output proj  1024 x 2048   warp      4     128      12.9      174     54%    1.1e-07
+output proj  1024 x 2048   warp      4     256      13.4      167     52%    1.1e-07
+output proj  1024 x 2048   warp      8      64      16.2      138     43%    1.1e-07
+output proj  1024 x 2048   warp      8     128      15.5      144     45%    1.1e-07
+output proj  1024 x 2048   warp      8     256      16.9      132     41%    1.1e-07
+output proj  1024 x 2048   dp4a      1      64      12.4      181     57%    3.9e-03
+output proj  1024 x 2048   dp4a      1     128      12.4      181     56%    3.9e-03
+output proj  1024 x 2048   dp4a      1     256      12.6      177     55%    3.9e-03
+output proj  1024 x 2048   dp4a      2      64      12.7      176     55%    3.9e-03
+output proj  1024 x 2048   dp4a      2     128      12.8      175     55%    3.9e-03
+output proj  1024 x 2048   dp4a      2     256      12.8      176     55%    3.9e-03
+output proj  1024 x 2048   dp4a      4      64      12.8      175     55%    3.9e-03
+output proj  1024 x 2048   dp4a      4     128      12.7      176     55%    3.9e-03
+output proj  1024 x 2048   dp4a      4     256      12.6      177     55%    3.9e-03
+output proj  1024 x 2048   dp4a      8      64      12.5      179     56%    3.9e-03
+output proj  1024 x 2048   dp4a      8     128      12.5      179     56%    3.9e-03
+output proj  1024 x 2048   dp4a      8     256      12.9      173     54%    3.9e-03
+  best naive: 1 rows/warp, 64 threads, 112.9 us, 20 GB/s
+  best warp : 4 rows/warp, 64 threads, 12.5 us, 180 GB/s
+  best dp4a : 1 rows/warp, 64 threads, 12.4 us, 181 GB/s
+
+gate + up    6144 x 1024   naive     1      64     229.8       29      9%    1.4e-07
+gate + up    6144 x 1024   warp      1      64      58.8      114     36%    9.4e-08
+gate + up    6144 x 1024   warp      1     128      62.4      108     34%    9.4e-08
+gate + up    6144 x 1024   warp      1     256      63.8      105     33%    9.4e-08
+gate + up    6144 x 1024   warp      2      64      35.9      187     58%    9.4e-08
+gate + up    6144 x 1024   warp      2     128      37.5      179     56%    9.4e-08
+gate + up    6144 x 1024   warp      2     256      39.6      169     53%    9.4e-08
+gate + up    6144 x 1024   warp      4      64      29.9      225     70%    9.4e-08
+gate + up    6144 x 1024   warp      4     128      30.2      223     70%    9.4e-08
+gate + up    6144 x 1024   warp      4     256      30.8      218     68%    9.4e-08
+gate + up    6144 x 1024   warp      8      64      32.9      204     64%    9.4e-08
+gate + up    6144 x 1024   warp      8     128      32.3      208     65%    9.4e-08
+gate + up    6144 x 1024   warp      8     256      32.9      204     64%    9.4e-08
+gate + up    6144 x 1024   dp4a      1      64      29.3      229     71%    3.9e-03
+gate + up    6144 x 1024   dp4a      1     128      29.3      229     72%    3.9e-03
+gate + up    6144 x 1024   dp4a      1     256      29.2      230     72%    3.9e-03
+gate + up    6144 x 1024   dp4a      2      64      30.1      223     70%    3.9e-03
+gate + up    6144 x 1024   dp4a      2     128      30.2      222     70%    3.9e-03
+gate + up    6144 x 1024   dp4a      2     256      29.7      226     71%    3.9e-03
+gate + up    6144 x 1024   dp4a      4      64      30.9      217     68%    3.9e-03
+gate + up    6144 x 1024   dp4a      4     128      31.0      217     68%    3.9e-03
+gate + up    6144 x 1024   dp4a      4     256      31.3      214     67%    3.9e-03
+gate + up    6144 x 1024   dp4a      8      64      32.0      210     66%    3.9e-03
+gate + up    6144 x 1024   dp4a      8     128      31.8      211     66%    3.9e-03
+gate + up    6144 x 1024   dp4a      8     256      31.6      213     66%    3.9e-03
+  best naive: 1 rows/warp, 64 threads, 229.8 us, 29 GB/s
+  best warp : 4 rows/warp, 64 threads, 29.9 us, 225 GB/s
+  best dp4a : 1 rows/warp, 256 threads, 29.2 us, 230 GB/s
+
+down         1024 x 3072   naive     1      64     173.2       19      6%    2.1e-07
+down         1024 x 3072   warp      1      64      30.3      111     35%    1.0e-07
+down         1024 x 3072   warp      1     128      30.2      111     35%    1.0e-07
+down         1024 x 3072   warp      1     256      32.4      104     32%    1.0e-07
+down         1024 x 3072   warp      2      64      18.4      182     57%    1.0e-07
+down         1024 x 3072   warp      2     128      19.5      173     54%    1.0e-07
+down         1024 x 3072   warp      2     256      22.4      150     47%    1.0e-07
+down         1024 x 3072   warp      4      64      18.1      185     58%    1.0e-07
+down         1024 x 3072   warp      4     128      18.6      181     57%    1.0e-07
+down         1024 x 3072   warp      4     256      19.4      173     54%    1.0e-07
+down         1024 x 3072   warp      8      64      22.2      151     47%    1.0e-07
+down         1024 x 3072   warp      8     128      22.0      153     48%    1.0e-07
+down         1024 x 3072   warp      8     256      23.8      141     44%    1.0e-07
+down         1024 x 3072   dp4a      1      64      16.6      203     63%    3.7e-03
+down         1024 x 3072   dp4a      1     128      16.5      204     64%    3.7e-03
+down         1024 x 3072   dp4a      1     256      17.1      196     61%    3.7e-03
+down         1024 x 3072   dp4a      2      64      17.0      198     62%    3.7e-03
+down         1024 x 3072   dp4a      2     128      17.0      197     62%    3.7e-03
+down         1024 x 3072   dp4a      2     256      16.7      201     63%    3.7e-03
+down         1024 x 3072   dp4a      4      64      17.2      196     61%    3.7e-03
+down         1024 x 3072   dp4a      4     128      17.1      197     61%    3.7e-03
+down         1024 x 3072   dp4a      4     256      17.3      194     60%    3.7e-03
+down         1024 x 3072   dp4a      8      64      17.2      196     61%    3.7e-03
+down         1024 x 3072   dp4a      8     128      17.2      195     61%    3.7e-03
+down         1024 x 3072   dp4a      8     256      17.5      191     60%    3.7e-03
+  best naive: 1 rows/warp, 64 threads, 173.2 us, 19 GB/s
+  best warp : 4 rows/warp, 64 threads, 18.1 us, 185 GB/s
+  best dp4a : 1 rows/warp, 128 threads, 16.5 us, 204 GB/s
+
+scores     151936 x 1024   naive     1      64    5637.8       29      9%    1.4e-07
+scores     151936 x 1024   warp      1      64    1452.4      114     36%    9.5e-08
+scores     151936 x 1024   warp      1     128    1445.8      115     36%    9.5e-08
+scores     151936 x 1024   warp      1     256    1459.4      114     36%    9.5e-08
+scores     151936 x 1024   warp      2      64     799.7      207     65%    9.5e-08
+scores     151936 x 1024   warp      2     128     880.5      188     59%    9.5e-08
+scores     151936 x 1024   warp      2     256     949.2      175     55%    9.5e-08
+scores     151936 x 1024   warp      4      64     614.3      270     84%    9.5e-08
+scores     151936 x 1024   warp      4     128     614.9      270     84%    9.5e-08
+scores     151936 x 1024   warp      4     256     618.5      268     84%    9.5e-08
+scores     151936 x 1024   warp      8      64     626.5      265     83%    9.5e-08
+scores     151936 x 1024   warp      8     128     626.1      265     83%    9.5e-08
+scores     151936 x 1024   warp      8     256     629.0      264     82%    9.5e-08
+scores     151936 x 1024   dp4a      1      64     585.6      283     89%    3.9e-03
+scores     151936 x 1024   dp4a      1     128     585.5      283     89%    3.9e-03
+scores     151936 x 1024   dp4a      1     256     584.4      284     89%    3.9e-03
+scores     151936 x 1024   dp4a      2      64     610.7      272     85%    3.9e-03
+scores     151936 x 1024   dp4a      2     128     611.1      271     85%    3.9e-03
+scores     151936 x 1024   dp4a      2     256     595.3      279     87%    3.9e-03
+scores     151936 x 1024   dp4a      4      64     636.1      261     81%    3.9e-03
+scores     151936 x 1024   dp4a      4     128     636.5      261     81%    3.9e-03
+scores     151936 x 1024   dp4a      4     256     628.5      264     82%    3.9e-03
+scores     151936 x 1024   dp4a      8      64     630.6      263     82%    3.9e-03
+scores     151936 x 1024   dp4a      8     128     629.6      264     82%    3.9e-03
+scores     151936 x 1024   dp4a      8     256     622.3      267     83%    3.9e-03
+  best naive: 1 rows/warp, 64 threads, 5637.8 us, 29 GB/s
+  best warp : 4 rows/warp, 64 threads, 614.3 us, 270 GB/s
+  best dp4a : 1 rows/warp, 256 threads, 584.4 us, 284 GB/s
+
+one token's matrices: 633 MB of weights and scales
+  naive  27.493 ms  ->      36 tokens/s if nothing else took time
+  warp    2.909 ms  ->     344 tokens/s if nothing else took time
+  dp4a    2.798 ms  ->     357 tokens/s if nothing else took time
+  memory limit: 505 tokens/s

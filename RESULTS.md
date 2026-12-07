@@ -1,8 +1,9 @@
 # Results
 
 All numbers come from an Apple M4 Pro (16-core GPU, 273 GB/s peak memory bandwidth) in
-Chrome 156, recorded with `web/bench.html` and `web/tune.html`. The raw runs are in `results/raw/`,
-merged into `results/reference.json` by `tools/make_reference.py`.
+Chrome 156, recorded with `web/bench.html` and `web/tune.html`, except section 8, which runs the
+decode kernel's CUDA port on a Tesla T4. The raw runs are in `results/raw/`, merged into
+`results/reference.json` by `tools/make_reference.py`.
 
 **Method.**
 
@@ -259,10 +260,40 @@ These are estimates, not measurements.
 - **Speculative decoding.** A smaller draft proposes several tokens and Qwen3-0.6B verifies them in
   one batched pass. The prompt kernels make the verification pass possible; it needs a tile shape
   suited to a handful of positions rather than 64.
-- **The same kernels on an NVIDIA GPU.** `cuda/` has the subgroup kernel ported to CUDA, with a
-  benchmark over these matrix shapes. It hasn't been run yet.
+- **A data-centre GPU.** On the T4 (section 8) each small matrix carries about 4 µs of fixed cost.
+  An H100 streams a 4.5 MB matrix in about 1.5 µs, so if the fixed cost stays near 4 µs it would
+  be most of every per-layer matrix there, and a persistent kernel would matter more than it does
+  here. The CUDA benchmark would measure it.
 
 Two earlier estimates can now be checked. The 16-bit cache was expected to take a token at 2,000
 positions from 5.44 to about 4.3 ms; it measured 4.33 ms (against 5.35 ms for the 32-bit cache in
 the same run). Batched prefill was expected to bring a 500-token prompt from about 1.7 s to well
 under 0.3 s; 256 tokens now take 0.11 s and 1,024 take 0.51 s.
+
+## 8. The decode kernel on an NVIDIA GPU
+
+`cuda/matvec_q8.cu` is the subgroup kernel ported to CUDA, plus a version that rounds x to 8 bits
+and uses `__dp4a` byte dot products. It was run on a Tesla T4 (Google Colab, CUDA 13.0, 320 GB/s
+peak memory bandwidth). The raw output is in `cuda/results/t4.txt`; the full tables are in
+`cuda/README.md`. Each cell is the best over rows per warp and threads per block, with its share of
+that GPU's peak.
+
+| Matrix | T4, same kernel | T4, `dp4a` | M4 Pro, WebGPU (section 4) |
+| --- | ---: | ---: | ---: |
+| q, k, v | 208 GB/s (65%) | 214 GB/s (67%) | 214 GB/s (78%) |
+| output projection | 180 GB/s (56%) | 181 GB/s (57%) | 205 GB/s (75%) |
+| gate + up | 225 GB/s (70%) | 230 GB/s (72%) | 231 GB/s (85%) |
+| down | 185 GB/s (58%) | 204 GB/s (64%) | 213 GB/s (78%) |
+| output table | 270 GB/s (84%) | 284 GB/s (89%) | 263 GB/s (96%) |
+| one token's matrices | 2.91 ms (68%) | 2.80 ms (71%) | 2.82 ms (82%, section 3) |
+
+- **Share of peak.** Lower on the T4 for the per-layer matrices. But the T4 has 17% more
+  bandwidth, so one token's matrices take about the same time on both.
+- **Rows per warp.** The T4 is best at 4 for every shape, against 2 on the M4 Pro (section 4). At
+  2 rows it gives up 2–23%; at 1 row it falls to about 35% of peak. Each step loads the group's 32
+  numbers of x as eight 16-byte loads, beside two weight loads and a scale per row. The `dp4a`
+  kernel, whose x is a quarter of the size, is best at 1 row. So the T4 seems limited by load
+  instructions per byte of weight. That is not yet confirmed with a profiler.
+- **Fixed cost.** The four per-layer times fit a straight line: about 4–4.6 µs per call, plus
+  262–264 GB/s, close to the output table's rate. So the small matrices' shortfall is mostly a
+  fixed cost per call, about 0.5 ms of a token's 2.9 ms.

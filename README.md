@@ -133,7 +133,7 @@ must be closer to the 16-bit answer key than to the 32-bit one.
 ```
 web/engine/        the engine: gpu.js, weights.js, kernels.js (all WGSL), model.js, tokenizer.js,
                    stream.js, measure.js, stats.js
-cuda/              the decode kernel ported to CUDA, with a benchmark (not yet run: no NVIDIA GPU)
+cuda/              the decode kernel ported to CUDA, with a benchmark, run on a Tesla T4
 web/               index.html + app.js + charts.js (explainer), test, bench and tune pages,
                    gpucheck.html (features, limits and ?peak arithmetic throughput)
 ref/               NumPy reference model and quantizer
@@ -148,8 +148,9 @@ lessons/           notes that walk through each part of the code
 ## Limits and next steps
 
 - The small per-layer matrices reach 199–234 GB/s against 258 GB/s for the big output table. A
-  few microseconds of start-up and wind-down per dispatch add up over about 200 dispatches. One
-  persistent kernel per layer would recover part of that.
+  few microseconds of start-up and wind-down per dispatch add up over about 200 dispatches; the
+  CUDA port measures about 4 µs a call on a T4. One persistent kernel per layer would recover
+  part of that.
 - The prompt's matrix × matrix kernel reaches 2.25 TFLOPS with 4 × 4 register tiles, 37% of the
   6.0 TFLOPS this GPU measures. Bigger tiles, or subgroup matrix operations where the browser
   offers them, would go further.
@@ -158,6 +159,10 @@ lessons/           notes that walk through each part of the code
   one position at a time.
 - The subgroup kernels need 32-wide subgroups; elsewhere the engine falls back to the workgroup
   kernels. Tested on Apple Silicon with Chrome.
+- Rows per subgroup were tuned on the M4 Pro, where 2 rows is best. The CUDA port of the same
+  kernel, run on a Tesla T4, is best at 4, so other GPUs may want their own settings; the tune
+  page measures them. On the T4, one token's matrices take 2.8–2.9 ms, about the same as here
+  ([`cuda/`](cuda/)).
 
 ## License
 
