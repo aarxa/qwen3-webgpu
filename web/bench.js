@@ -8,8 +8,8 @@ import { loadQuantized, loadSafetensors } from "./engine/weights.js";
 import { Qwen3GPU } from "./engine/model.js";
 import { weightBytesPerToken } from "./engine/stats.js";
 import { ladderFor, measure, measurePrefill, NO_CACHE } from "./engine/measure.js";
+import { BASE, BF16_URL, quantDir } from "./models.js";
 
-const MODEL = "/models/Qwen3-0.6B";
 const params = new URLSearchParams(location.search);
 const FORMAT = params.get("format") || "q8";
 const TOKENS = Number(params.get("tokens") || 128);
@@ -29,10 +29,10 @@ const log = (s) => { out.textContent += s + "\n"; };
 
 async function main() {
   const gpu = new GPU(await initGPU());
-  const cfg = await (await fetch(`${MODEL}/config.json`)).json();
+  const cfg = await (await fetch(`${BASE}/config.json`)).json();
   const weights = FORMAT === "bf16"
-    ? await loadSafetensors(gpu.device, `${MODEL}/model.safetensors`, cfg)
-    : await loadQuantized(gpu.device, `${MODEL}-${FORMAT}`);
+    ? await loadSafetensors(gpu.device, BF16_URL, cfg)
+    : await loadQuantized(gpu.device, quantDir(FORMAT));
   const model = await Qwen3GPU.create(gpu, cfg, weights, { maxCtx: 2048, validVocab: 151669 });
   const perToken = weightBytesPerToken(model.d, weights);
   results.bytesPerToken = perToken;
@@ -40,7 +40,7 @@ async function main() {
   log(`${FORMAT}: ${(perToken / 1e6).toFixed(0)} MB of weights read per token\n`);
 
   // A short chat prompt from the answer key; EOS is ignored so every run makes exactly TOKENS tokens.
-  const prompt = (await (await fetch("/golden/chat_haiku.json")).json()).prompt_ids;
+  const prompt = (await (await fetch("../golden/chat_haiku.json")).json()).prompt_ids;
   if (AB) {
     results.ab = await alternate(model, prompt);
     results.done = true;

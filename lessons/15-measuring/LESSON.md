@@ -11,7 +11,7 @@ is how the code avoids each one.
 ## 2. GPU timestamp queries
 
 `performance.now()` around a submit measures the CPU: queueing, the wait, and the readback. A **timestamp
-query** asks the GPU to write its own clock into a buffer. `_timeOps` (`web/engine/model.js:616`):
+query** asks the GPU to write its own clock into a buffer. `_timeOps` (`web/engine/model.js:651`):
 
 ```js
 const pass = enc.beginComputePass({ timestampWrites: { querySet: qs,
@@ -31,7 +31,7 @@ the overhead it would rather leave out.
 
 ## 3. The profiler: parts and the whole
 
-`profile` (`model.js:574`) takes the dispatch list of one token, groups it by job (every dispatch is
+`profile` (`model.js:609`) takes the dispatch list of one token, groups it by job (every dispatch is
 recorded with a job name by `_op`), and times each job on its own and then the whole step. Before each
 timing, `_setState` puts the position at `contextLength - 1`, so attention reads a cache of that length
 without generating 2,000 tokens first. Each timing is one warm-up pass, then enough repetitions for at
@@ -49,7 +49,7 @@ enough that noise can flip it: in an earlier run, whose profiles are still in
 
 ## 4. The decode benchmark
 
-`measure` (`web/engine/measure.js:59-77`) with the settings `web/bench.js` gives it:
+`measure` (`web/engine/measure.js:60-78`) with the settings `web/bench.js` gives it:
 
 - **Fixed prompt:** the 19-token haiku chat prompt from `golden/chat_haiku.json` (`bench.js:43`).
 - **EOS ignored:** `stopIds: []`, so every run makes exactly 128 new tokens and runs are comparable.
@@ -57,7 +57,7 @@ enough that noise can flip it: in an earlier run, whose profiles are still in
   cache, none of which belongs in a speed number.
 - **Median of 3:** one run slowed by something else on the machine doesn't move the result.
 - **Decode only:** tokens/s counts from the first new token to the last,
-  `(produced - 1) · 1000 / (now - firstAt)` (`model.js:665`). The prompt's time is reported separately as
+  `(produced - 1) · 1000 / (now - firstAt)` (`model.js:700`). The prompt's time is reported separately as
   "first token after".
 
 **Implied bandwidth** is weight bytes per token × tokens/s (`bench.js:54`). It leaves out the KV cache and
@@ -67,7 +67,7 @@ fastest setup and within 4% on every rung. GPU timestamps vary less, but they va
 8-bit step at 128 positions has measured between 3.35 and 3.71 ms. So the profile tables in RESULTS.md use
 runs where the whole step and the sum of its parts agree to within 5% (10% at 4 bits, for the reason above).
 
-**The ladder** (`measure.js:4-43`) switches one idea on per rung, so each speed-up is credited to one idea:
+**The ladder** (`measure.js:4-44`) switches one idea on per rung, so each speed-up is credited to one idea:
 
 ```
 rung                          matvec     fused   gpuLoop     (all: KV cache on, 32-bit)
@@ -79,12 +79,12 @@ One thread per row            naive      no      no
 Best kernels, no KV cache     subgroup   yes     no          (32 tokens, shown as a ghost bar)
 ```
 
-The 16-bit KV cache is not a rung (`measure.js:44-45`): at 128 positions it changes nothing measurable.
+The 16-bit KV cache is not a rung (`measure.js:45-46`): at 128 positions it changes nothing measurable.
 Instead `bench.js` profiles 2,000 positions with both cache formats in the same run (`bench.js:89-101`).
 
 ## 5. Time to the first token
 
-`measurePrefill(model, ids, lengths)` (`measure.js:82-109`) times prompts of 64, 256 and 1,024 tokens (the
+`measurePrefill(model, ids, lengths)` (`measure.js:83-110`) times prompts of 64, 256 and 1,024 tokens (the
 haiku prompt repeated; the content doesn't change the work). For each length it measures one position at a
 time and batched, generating one token: one warm-up, then the median of 3 `prefillMs`. `bench.js` prints the
 table, stores it as `results.prefill`, and also profiles one prompt batch job by job
@@ -134,10 +134,10 @@ machine.
 
 Three files: `web/index.html` (seven numbered sections, from "Run it" to "How it was checked"),
 `web/app.js` (state, loading, chat, measurements, the attention view) and `web/charts.js` (a bar chart,
-a table view and a tooltip; all text goes in through `textContent`). `setBusy` (`app.js:47`) allows one
+a table view and a tooltip; all text goes in through `textContent`). `setBusy` (`app.js:38`) allows one
 long job at a time: loading, generating, measuring or recording.
 
-**Live tokens/s** (`app.js:219-231`). With `gpuLoop` on, tokens arrive in batches of 4, with 3 batches
+**Live tokens/s** (`app.js:210-222`). With `gpuLoop` on, tokens arrive in batches of 4, with 3 batches
 queued, so the time between two tokens jumps around. While generating, the tile shows a rolling rate over
 the last 32 tokens, `(w - 1) · 1000 / (t[n-1] - t[n-w])`; afterwards, the average over the whole answer.
 It redraws at most once per frame (`requestAnimationFrame`).
@@ -145,7 +145,7 @@ It redraws at most once per frame (`requestAnimationFrame`).
 **Switches mid-answer.** The matrix kernel, fusion and the one-job attention apply at once, even
 mid-answer; the rest from the next answer (`web/index.html:127`). Why that is safe:
 
-- Each submit encodes its steps from `this.options` at that moment (`_steps`, `model.js:272`), so a change
+- Each submit encodes its steps from `this.options` at that moment (`_steps`, `model.js:307`), so a change
   lands at the next batch, at most 12 tokens later.
 - Every setup computes the same thing in the same buffers (x, the KV cache, the position), and the test
   page checks that every setup gives the same tokens.
@@ -153,15 +153,15 @@ mid-answer; the rest from the next answer (`web/index.html:127`). Why that is sa
   The one-job attention writes the cache in the same layout and format as the others, so a conversation
   can change attention kernels halfway; the test page's 600-token prompt does, at position 300.
 - The cache format can't change halfway, so `kv16` is fixed per sequence by `_setState`. `gpuLoop` and
-  `kvCache` are read once when `generate` starts (`model.js:652`); `batchPrefill` only affects the prompt.
+  `kvCache` are read once when `generate` starts (`model.js:687`); `batchPrefill` only affects the prompt.
 
-**Recording attention after the answer** (`app.js:541`). The button works only once an answer exists. It
+**Recording attention after the answer** (`app.js:532`). The button works only once an answer exists. It
 reruns prompt + answer (up to 512 tokens) through the slower three-kernel attention plus `lensCapture`
 (lesson 12). Doing that during the answer would slow the answer and the speed shown next to it.
 
 ## 9. Read it, then rebuild it
 
-The finished code: `_timeOps` in `web/engine/model.js:616-645`, about 30 lines. Copy the file somewhere
+The finished code: `_timeOps` in `web/engine/model.js:651-680`, about 30 lines. Copy the file somewhere
 safe, delete the body, and write it again from section 2. None of the usual checks exercise it, so check it
 with the profiler: serve the project root (`python3 -m http.server 8765 --bind 127.0.0.1`) and open
 <http://localhost:8765/web/bench.html?format=q8&profile>. Every job should get a time, "sum of the parts"

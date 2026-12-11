@@ -6,14 +6,14 @@ Generating one token is one **step**: embed the token, run 28 layers, score the 
 token, move to the next position. On the GPU each of those is one or more dispatches (lesson 09). The
 engine writes the step down once, as a list, and replays the list for every token:
 
-- `_op` (`web/engine/model.js:236`) records one dispatch as data: `{group, pipe, bg, x, y}`, meaning
+- `_op` (`web/engine/model.js:271`) records one dispatch as data: `{group, pipe, bg, x, y}`, meaning
   which job it belongs to (for the profiler), which kernel, which bind group, how many workgroups.
-- `_buildStep` (`model.js:287`) walks the model and calls `_op` for every kernel. `rows()` (`model.js:296`)
+- `_buildStep` (`model.js:322`) walks the model and calls `_op` for every kernel. `rows()` (`model.js:331`)
   turns a matrix's row count into a workgroup count for the chosen matrix kernel (lesson 11).
-- `_steps` (`model.js:272`) caches each list under a key made of the options that change it:
+- `_steps` (`model.js:307`) caches each list under a key made of the options that change it:
   `matvec|fused|lens|kv16|head|capture|body|short`. The caller passes the step's position, and `short`
   says whether it is low enough for the one-job attention (lesson 12, section 8).
-- `_encodeOps` (`model.js:259`) replays a list: `setPipeline`, `setBindGroup`, dispatch, nothing else.
+- `_encodeOps` (`model.js:294`) replays a list: `setPipeline`, `setBindGroup`, dispatch, nothing else.
 
 Nothing in the list names a position or a token. Everything that changes from one token to the next lives
 in GPU buffers, which is what lets the CPU queue many identical steps without stepping in between.
@@ -30,12 +30,12 @@ unfused:  1 + 28 × 18 + 1 + 1 + 3 + 1 = 511        fused:  1 + 28 × 7 + 1 + 3 
 At 8 bits and 128 positions, the 202 dispatches took 3.38 ms (RESULTS.md section 3); the 146 take about
 0.37 ms less (the same section, the two measured back to back).
 
-**The KV cache format** is one of the things in the key. `options.kv16` (`model.js:15`, on by default)
+**The KV cache format** is one of the things in the key. `options.kv16` (`model.js:16`, on by default)
 stores keys and values as 16-bit floats, so attention reads half the bytes; the five kernels that touch the
-cache come in two versions (lesson 12). `_kv(kv16)` (`model.js:205`) makes each format's buffers the first
+cache come in two versions (lesson 12). `_kv(kv16)` (`model.js:240`) makes each format's buffers the first
 time it is used: 28 layers × 2 × 2,048 positions × 1,024 numbers × 4 bytes = 469,762,048 bytes (470 MB),
 or 235 MB at 16 bits. A cache can't change format halfway through a sequence, since the positions already
-written would be read wrongly, so `_setState` (`model.js:391`) fixes the format at the start of each
+written would be read wrongly, so `_setState` (`model.js:426`) fixes the format at the start of each
 sequence. The dispatch counts don't change. The ladder in RESULTS.md section 2 uses the 32-bit cache; the
 profiles and prompt timings use the 16-bit cache, and section 3 compares the two at 2,000 positions.
 
@@ -44,7 +44,7 @@ profiles and prompt timings use the 16-bit cache, and section 3 compares the two
 `State` (`web/engine/kernels.js:22`) is five numbers in a 32-byte buffer: `pos`, `prompt_len`,
 `temperature`, `seed`, `min_p`. The CPU writes it once per sequence (`_setState`); after that only the GPU
 changes it. Kernels read `state.pos` to find the token to embed, the RoPE row and the cache slot to write,
-and how many positions attention covers. The last kernel of every step moves it on (`kernels.js:603`,
+and how many positions attention covers. The last kernel of every step moves it on (`kernels.js:633`,
 shown with the sizes filled in):
 
 ```wgsl
@@ -56,7 +56,7 @@ fn main() {
 }
 ```
 
-The chosen token takes the same path: `argmax2` writes it into `tokens[pos + 1]` (`kernels.js:599`), and
+The chosen token takes the same path: `argmax2` writes it into `tokens[pos + 1]` (`kernels.js:629`), and
 the next step's embedding reads `tokens[pos]` after `advance`. During the prompt those slots already hold
 the prompt's ids, written by the CPU.
 
@@ -70,20 +70,20 @@ step at position p:  embed tokens[p] → 28 layers (cache row p) → scores → 
 In a decode step every kernel has a fixed workgroup count except attention, whose work grows with the
 context. A normal
 `dispatchWorkgroups(x, y)` bakes the count into the command buffer. `dispatchWorkgroupsIndirect(buffer,
-offset)` (`model.js:264`) reads (x, y, z) as three u32s from a GPU buffer when the dispatch runs. The
-`args` buffer (`STORAGE | INDIRECT`, `model.js:69`) holds two such slots:
+offset)` (`model.js:299`) reads (x, y, z) as three u32s from a GPU buffer when the dispatch runs. The
+`args` buffer (`STORAGE | INDIRECT`, `model.js:104`) holds two such slots:
 
 ```
 word:     0     1            2   3  │  4     5            6   7
 value:    8     ⌈n / 64⌉     1   -  │  8     ⌈n / 32⌉     1   -
-          attnScores, offset 0      │  attnPartial, offset 16 (model.js:336)
+          attnScores, offset 0      │  attnPartial, offset 16 (model.js:371)
           8 KV heads × 64 positions │  8 KV heads × 32-position chunks
 ```
 
 At 128 positions that is 8 × 2 = 16 workgroups for the three-kernel version and 8 × 4 = 32 for the
 chunked one; at 2,000 positions, 8 × 32 = 256 and 8 × 63 = 504. The other attention kernels (`softmax`,
 `attnValues`, `attnCombine`) have a fixed grid of 16 heads and loop over `state.pos + 1` positions inside.
-`_setState` fills both slots for the starting position (`model.js:402`); `advance` refreshes them.
+`_setState` fills both slots for the starting position (`model.js:437`); `advance` refreshes them.
 
 Why not have the CPU write the size? `queue.writeBuffer` runs between command buffers, never between two
 dispatches of the same one, and one command buffer here holds 4 tokens. And the CPU can't know the next
@@ -91,10 +91,10 @@ token at all without waiting to read it back.
 
 ## 4. The generate loop
 
-`_submit(steps, from, count)` (`model.js:407`) encodes a list of steps into one compute pass, appends a
+`_submit(steps, from, count)` (`model.js:442`) encodes a list of steps into one compute pass, appends a
 copy of `count` token ids into a staging buffer, submits, and returns the `mapAsync` promise. `generate`
-(`model.js:648`) keeps several of these in flight: with `gpuLoop` on, **batch 4, depth 3**
-(`model.js:685`), so up to 3 command buffers of 4 tokens are queued and the GPU always has the next one.
+(`model.js:683`) keeps several of these in flight: with `gpuLoop` on, **batch 4, depth 3**
+(`model.js:720`), so up to 3 command buffers of 4 tokens are queued and the GPU always has the next one.
 Each readback is 16 bytes of token ids, never the 607,744 bytes (151,936 × 4) of scores.
 
 ```
@@ -116,17 +116,17 @@ still run and their tokens are dropped.
 **The prompt.** All prompt positions must go through the layers (to fill the KV cache) before the first
 new token. There are two ways:
 
-- **Batched** (the default when subgroups exist; `_prefillBatched`, `model.js:500`): 256 positions at a
+- **Batched** (the default when subgroups exist; `_prefillBatched`, `model.js:535`): 256 positions at a
   time with matrix × matrix kernels (lesson 16). Afterwards `_setState(P - 1)` and one step with
   `{head: true, body: false}` (no embedding or layers: 5 dispatches, fused) pick the first new token from the
   hidden state the batch left in `x`.
-- **One position at a time** (`model.js:691`): the decode step itself, with the scores and token pick only
+- **One position at a time** (`model.js:726`): the decode step itself, with the scores and token pick only
   on the last position (142 dispatches per prompt position, 198 past 1,024 positions). It is submitted in
   slices of 64 steps per command buffer, so no single GPU job runs for seconds: the 143-token `chat_long`
   prompt goes as 64, 64 and 15. At 8 bits, about 2.5 ms per position: 2,595 ms for 1,024 tokens
   (`results/raw/bench-q8.json`), against 2,894 ms before the one-job attention (RESULTS.md section 6).
 
-With `kvCache` off, every new token reruns the whole sequence from position 0 (`model.js:669`): 11.5
+With `kvCache` off, every new token reruns the whole sequence from position 0 (`model.js:704`): 11.5
 tokens/s at 8 bits instead of 318 (RESULTS.md section 2).
 
 ## 5. Picking the next token
@@ -135,12 +135,12 @@ The scores are 151,936 floats. `argmax` over them is a **reduction**: many value
 workgroup can't do it fast, and workgroups can't wait for each other inside a dispatch, so it takes three
 dispatches over chunks of `ARGMAX_CHUNK` = 1,024 scores, ⌈151,936 / 1,024⌉ = 149 chunks:
 
-1. `chunkMax` (`kernels.js:495`): 149 workgroups of 256 threads, 4 scores per thread, a tree max in
+1. `chunkMax` (`kernels.js:525`): 149 workgroups of 256 threads, 4 scores per thread, a tree max in
    workgroup memory. Writes each chunk's maximum.
-2. `argmax1` (`kernels.js:512`): every workgroup first reduces the 149 chunk maxima to the overall top
+2. `argmax1` (`kernels.js:542`): every workgroup first reduces the 149 chunk maxima to the overall top
    score (redundant work, but only 149 numbers), sets the min-p cutoff, then finds its chunk's best
    (value, id). Ties go to the lower id.
-3. `argmax2` (`kernels.js:571`): one workgroup reduces the 149 pairs and writes `tokens[pos + 1]`.
+3. `argmax2` (`kernels.js:601`): one workgroup reduces the 149 pairs and writes `tokens[pos + 1]`.
 
 The separate `chunkMax` pass exists because min-p needs the overall top score before any chunk can filter,
 and the end of a dispatch is the only point where every chunk is done.
@@ -148,21 +148,21 @@ and the end of a dispatch is the only point where every chunk is done.
 **Greedy** (temperature 0): the highest score wins. **Sampling** uses the **Gumbel-max trick**: add noise
 `g = −log(−log u)`, with `u` uniform in (0, 1), to each `score / T` and take the argmax. That picks token
 i with probability exactly `softmax(score / T)[i]`, with no `exp` over 151,936 entries, no sum, no sort.
-The noise comes from a hash (`gumbel`, `kernels.js:526`): `pcg(i ^ pcg(seed ^ pcg(pos)))`. Its top 24
+The noise comes from a hash (`gumbel`, `kernels.js:556`): `pcg(i ^ pcg(seed ^ pcg(pos)))`. Its top 24
 bits `h` give `u = (h + 0.5) / 2²⁴`, never exactly 0 or 1. Same seed, same text.
 
 **Min-p** drops every token whose probability is below `min_p` times the top token's. Since
-`p_i / p_top = exp((s_i − s_top) / T)`, that is `s_i < s_top + T · ln(min_p)` (`kernels.js:544`). With the
+`p_i / p_top = exp((s_i − s_top) / T)`, that is `s_i < s_top + T · ln(min_p)` (`kernels.js:574`). With the
 page's defaults, T = 0.7 and min-p = 0.05, the cutoff is the top score − 2.097.
 
 **Valid ids.** The score table has 151,936 rows but the tokenizer has 151,669 tokens (151,643 regular + 26
-special). The other 267 rows are padding with no text. `VALID` (`model.js:48`) keeps the sampler below
+special). The other 267 rows are padding with no text. `VALID` (`model.js:49`) keeps the sampler below
 151,669; the page and the benchmark pass the tokenizer's size, while `web/test.js` leaves the default, the
 full 151,936.
 
 ## 6. Read it, then rebuild it
 
-The finished code: `advance` (`web/engine/kernels.js:603-617`) and `argmax2` (`kernels.js:571-600`).
+The finished code: `advance` (`web/engine/kernels.js:633-647`) and `argmax2` (`kernels.js:601-630`).
 Copy `kernels.js` somewhere safe, delete the body of both WGSL `main` functions (keep the bindings), and
 write them again from sections 2 and 5. From the project root:
 

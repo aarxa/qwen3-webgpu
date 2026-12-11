@@ -62,7 +62,7 @@ be `repeat`, not `tile`: `tile` would give kv 0 … kv 7, kv 0 … kv 7 and pair
 
 Two `einsum` calls do the rest: `"thd,shd->hts"` makes every score at once, [16, T, S], and
 `"hts,shd->thd"` mixes the values (`ref/layers.py:106` and `:114`). Repeating copies k and v. The GPU
-skips the copy: each workgroup of `attnPartial` (`web/engine/kernels.js:911`) loads one KV head and uses
+skips the copy: each workgroup of `attnPartial` (`web/engine/kernels.js:945`) loads one KV head and uses
 it for both query heads of its group (lesson 12).
 
 ## 4. The KV cache
@@ -92,7 +92,7 @@ Two details in the code:
   28 layers have appended the same positions (`ref/model.py:77`).
 - `np.concatenate` copies the whole cache on every append, so appending gets slower as S grows. That is
   fine for a reference. The GPU engine allocates each layer's cache once at full size and writes new rows
-  in place (`_kv`, `web/engine/model.js:205`; lesson 10).
+  in place (`_kv`, `web/engine/model.js:240`; lesson 10).
 
 ## 5. Cache size, and the 16-bit option
 

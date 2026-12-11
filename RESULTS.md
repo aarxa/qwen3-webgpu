@@ -11,7 +11,8 @@ decode kernel's CUDA port on a Tesla T4. The raw runs are in `results/raw/`, mer
   the same length. One warm-up run, then the median of 3. Tokens/s counts from the first new token
   to the last. The ladder in section 2 was recorded in one run per format when its sixth rung was
   added (10 December 2026). Its rungs use the 32-bit KV cache, which changes nothing at this short
-  context (section 3).
+  context (section 3). The sixth rung was recorded before the one-job kernel was rewritten to be
+  safe on NVIDIA, which costs about 0.5% of a token here (section 3).
 - **Time to first token:** from calling `generate` to the first token being chosen, for prompts of
   64, 256 and 1,024 tokens, with each prompt path. One warm-up run, then the median of 3.
 - **Per-kernel times:** GPU timestamp queries around many repetitions of one job's dispatches, at a
@@ -171,27 +172,31 @@ with the 16-bit cache, 5 times each (`web/bench.html?ab`, saved as
 
 | Weights | Tokens/s, fifth rung → sixth | Attention and q/k norm, 128 positions | Whole token, 128 positions |
 | --- | --- | --- | --- |
-| 16-bit | 175 → 184 (+5.1%) | 0.48 → 0.20 ms | 5.74 → 5.47 ms |
-| 8-bit | 292 → 324 (+11.1%) | 0.44 → 0.20 ms | 3.74 → 3.37 ms |
-| 4-bit | 339 → 375 (+10.6%) | 0.45 → 0.19 ms | 3.13 → 2.77 ms |
+| 16-bit | 185 → 192 (+4.2%) | 0.42 → 0.21 ms | 5.39 → 5.14 ms |
+| 8-bit | 293 → 317 (+8.2%) | 0.42 → 0.21 ms | 3.49 → 3.17 ms |
+| 4-bit | 356 → 388 (+9.1%) | 0.43 → 0.21 ms | 2.87 → 2.60 ms |
 
-These runs came late in a long session, and their absolute numbers differ from section 2's by up to
-5%; the gains are the point, since both settings ran in the same minutes. Across the context, at 8 bits
-(attention and the q/k norm, per token):
+The gains are the point here, since both settings ran in the same minutes; absolute numbers drift by
+a few percent between sessions. Across the context, at 8 bits (attention and the q/k norm, per token):
 
 | Positions | 64 | 128 | 256 | 512 | 768 | 1,023 |
 | --- | --- | --- | --- | --- | --- | --- |
-| Three dispatches per layer | 0.41 ms | 0.44 ms | 0.52 ms | 0.69 ms | 0.82 ms | 0.99 ms |
-| One dispatch per layer | 0.15 ms | 0.20 ms | 0.29 ms | 0.48 ms | 0.62 ms | 0.73 ms |
+| Three dispatches per layer | 0.39 ms | 0.42 ms | 0.49 ms | 0.66 ms | 0.78 ms | 0.96 ms |
+| One dispatch per layer | 0.17 ms | 0.21 ms | 0.28 ms | 0.46 ms | 0.58 ms | 0.74 ms |
 
-- **The saving is roughly fixed: 0.19 to 0.26 ms per token at every length,** about the start-up
-  cost of the 56 dispatches that went, 4 µs each. The time that grows with the context grows at the same
-  rate in both (0.61 µs per position), since both read the same cache.
-- **The whole token gains more than attention does at 8 and 4 bits** (0.37 against 0.24 ms): 56
-  fewer dispatches is also 56 fewer switches between kernels. At 16 bits, whose kernels are longer,
-  the two match (0.27 ms).
-- **The gain is largest at 8 and 4 bits** because the same 0.27–0.37 ms is a bigger share of a
-  shorter token: 10% of an 8-bit token, 5% of a 16-bit one.
+- **The saving is fixed: 0.20 to 0.22 ms per token at every length,** about the start-up cost of
+  the 56 dispatches that went, 4 µs each. The time that grows with the context grows at the same
+  rate in both (about 0.6 µs per position), since both read the same cache.
+- **The whole token gains a little more than attention does at 128 positions** (0.25–0.32 ms
+  against 0.21–0.22): 56 fewer dispatches is also 56 fewer switches between kernels. Across the
+  lengths, the whole-token difference is noisier (0.13–0.36 ms at 8 bits) than the attention one.
+- **The gain is largest at 8 and 4 bits** because the same 0.25–0.32 ms is a bigger share of a
+  shorter token: 8–9% of an 8- or 4-bit token, 4–5% of a 16-bit one.
+- **These runs use the final kernel,** written so that no lane branches off before a subgroup
+  operation, for NVIDIA's sake (lesson 12, section 8). Timed against the first version, alternately
+  in one page, that costs 0.6 µs per layer at 128 positions (6.6 → 7.2 µs, 16-bit cache), about 0.5%
+  of a token. A run of the first version measured +11%, +11% and +5%; the rest of the difference
+  is drift between sessions.
 
 ## 4. Tuning the subgroup kernel
 

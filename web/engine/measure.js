@@ -39,6 +39,7 @@ export const LADDER = [
     detail: "While the conversation is under 1,024 positions, a layer's q/k norms, RoPE, cache write and attention run as one dispatch instead of three: 56 fewer GPU jobs per token.",
     opts: { matvec: "subgroup", fused: true, gpuLoop: true, kvCache: true, kv16: false, shortAttn: true },
     needsSubgroups: true,
+    needsShortAttn: true,
   },
 ];
 // The 16-bit KV cache isn't a rung: at the ladder's short context it changes nothing measurable.
@@ -52,7 +53,7 @@ export const NO_CACHE = {
 };
 
 export function ladderFor(model) {
-  return LADDER.filter((r) => !r.needsSubgroups || model.hasSubgroups);
+  return LADDER.filter((r) => (!r.needsSubgroups || model.hasSubgroups) && (!r.needsShortAttn || model.hasShortAttn));
 }
 
 // Decode speed with the given options: median of `runs` runs of `tokens` new tokens (EOS ignored).

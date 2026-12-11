@@ -41,7 +41,7 @@ does this vector look most like". Tying saves 155,582,464 numbers, 311 MB in bf1
 The file stores both `model.embed_tokens.weight` and `lm_head.weight`, byte for byte identical.
 `ref/model.py:31` uses `lm_head.weight` when it is present, so the NumPy model holds two equal copies. The
 GPU engine skips `lm_head.weight` and uses the embedding buffer for both jobs (`web/engine/weights.js:38`,
-`web/engine/model.js:374`).
+`web/engine/model.js:409`).
 
 Scores at the last position of the chat prompt from lesson 2:
 
@@ -108,9 +108,9 @@ python3 -m ref.model "Why is the sky blue?"
 ```
 
 The GPU engine runs the same steps as a fixed list of dispatches per token (`web/engine/model.js`,
-lesson 10). It also picks the token on the GPU (`argmax1` and `argmax2`, `web/engine/kernels.js:512`
+lesson 10). It also picks the token on the GPU (`argmax1` and `argmax2`, `web/engine/kernels.js:542`
 and `:571`), so the CPU only reads back token ids, and it stops on the same two ids
-(`web/engine/model.js:23`).
+(`web/engine/model.js:24`).
 
 ## 6. Read it, then rebuild it
 

@@ -82,7 +82,7 @@ check, so after a re-export with the same shapes, press "Delete them" on the exp
 ## 5. Why the shared table stays at 8 bits
 
 Qwen3-0.6B uses one 151,936 × 1,024 table both to look up a token's vector and to score every token at the
-end. The engine keeps one `embed` buffer for both jobs (`web/engine/model.js:306` and `:354`), and the
+end. The engine keeps one `embed` buffer for both jobs (`web/engine/model.js:341` and `:354`), and the
 export copies the rounded table to `lm_head.weight` (`export_quant.py:64`). In the 4-bit format,
 `embed_bits` stays 8: the table turns the final vector into scores directly, with no later layer to average
 its errors out. RESULTS.md section 5: a 4-bit table too gives 79.9% top-1 instead of 82.4%, KL 0.291
@@ -113,7 +113,7 @@ matches 7/40 on the long prompt, more than the shipped 4/40, while losing on top
 
 ## 7. On the GPU
 
-Two of the helpers every quantized kernel includes (`web/engine/kernels.js:628-642`):
+Two of the helpers every quantized kernel includes (`web/engine/kernels.js:658-672`):
 
 ```wgsl
 fn i8x4(u: u32) -> vec4<f32> {
@@ -132,7 +132,7 @@ fn scale_at(gi: u32) -> f32 {
 - **`scale_at`**: two float16 scales per u32; `unpack2x16float` gives both, `gi & 1` picks one.
 
 The scale comes out of each group's sum, `Σ (q_k · s) · x_k = s · Σ q_k · x_k`, so a group costs 32
-multiply-adds and one multiply (`acc += group_dot(...) * scale_at(gi)`, `kernels.js:690`). A group is 32
+multiply-adds and one multiply (`acc += group_dot(...) * scale_at(gi)`, `kernels.js:720`). A group is 32
 bytes at 8 bits (two `vec4<u32>` loads) and 16 bytes at 4 bits (one).
 
 ## 8. Why 35% fewer bytes is only 23% faster

@@ -54,8 +54,8 @@ runs are in `results/raw/webllm-comparison.json`.
 | + attention in one job while the conversation is short (3 dispatches per layer → 1) | 318 |
 | Best kernels without a KV cache, for comparison | 11.5 |
 
-The last rung on its own, alternated with the one before it in one page: +11% at 8 bits, +11% at 4,
-+5% at 16 ([RESULTS.md](RESULTS.md#attention-in-one-job)).
+The last rung on its own, alternated with the one before it in one page: +8% at 8 bits, +9% at 4,
++4% at 16 ([RESULTS.md](RESULTS.md#attention-in-one-job)).
 
 ## Run it
 
@@ -84,6 +84,10 @@ Other pages:
 - `web/bench.html?format=q8`: the speed-up ladder and per-kernel profiles. Add `&ab` to alternate
   the last two rungs instead, for a tighter measure of the newest one.
 - `web/tune.html?format=q8`: the rows-per-subgroup sweep for each matrix shape.
+
+These pages also run on the published site, with the weights from Hugging Face, so testing another
+machine needs only a browser:
+<https://aarxa.github.io/qwen3-webgpu/web/test.html?format=q8>.
 
 To host the demo, put the `Qwen3-0.6B-q8` and `-q4` folders, plus `config.json` and `tokenizer.json`
 in `Qwen3-0.6B`, somewhere that serves them with CORS (a Hugging Face model repo works). Then open
@@ -136,7 +140,7 @@ the page with `?models=<that url>`.
 | What | Against | Result |
 | --- | --- | --- |
 | NumPy reference: every layer, final scores, greedy decoding of 4 prompts | Hugging Face transformers | 36 / 36 checks |
-| GPU engine: 28 layers + scores + greedy tokens, 11 kernel setups × 4 prompts; a 600-token prompt, batched against one position at a time; generation modes | Hugging Face (16-bit), NumPy with the same rounded weights (8/4-bit) and the same rounded KV cache (16-bit cache) | 156 / 156 per format |
+| GPU engine: 28 layers + scores + greedy tokens, 11 kernel setups × 4 prompts; a 600-token prompt, batched against one position at a time; generation modes; the subgroup kernel at every setting the model uses, and the one-job attention at both cache formats | Hugging Face (16-bit), NumPy with the same rounded weights (8/4-bit) and the same rounded KV cache (16-bit cache), the CPU | 158 / 158 per format on an M4 Pro; 129 / 129 on an RTX 3070 Ti, before the one-job attention |
 | JS tokenizer: 583 texts, decoding, streaming, chat template | Hugging Face tokenizers / transformers | 5,429 / 5,429 |
 
 Layers must match to a relative error below 10⁻³, and greedy decoding must choose the same token at
@@ -174,12 +178,19 @@ lessons/           notes that walk through each part of the code
 - Long conversations still slow down: attention reads the whole cache every token.
 - The batched prompt needs 32-wide subgroups for its attention kernel; elsewhere the prompt goes
   one position at a time.
-- The subgroup kernels need 32-wide subgroups; elsewhere the engine falls back to the workgroup
-  kernels. Tested on Apple Silicon with Chrome.
+- The subgroup kernels need 32-wide subgroups; elsewhere, or if the check when a model loads finds
+  them giving wrong answers, the engine falls back to the workgroup kernels. Tested with Chrome on
+  an Apple M4 Pro (macOS) and an NVIDIA RTX 3070 Ti Laptop GPU (Windows 11, Direct3D 12), where
+  every check passes. The NVIDIA run found two bugs that Apple's GPU had hidden; see
+  [results/nvidia-rtx-3070-ti.md](results/nvidia-rtx-3070-ti.md). The one-job attention came
+  after that run. It is written to avoid both bugs and is checked against the CPU when a model
+  loads (falling back to the split attention if it's wrong), but hasn't had the full checks on
+  NVIDIA yet.
 - Rows per subgroup were tuned on the M4 Pro, where 2 rows is best. The CUDA port of the same
-  kernel, run on a Tesla T4, is best at 4, so other GPUs may want their own settings; the tune
-  page measures them. On the T4, one token's matrices take 2.8–2.9 ms, about the same as here
-  ([`cuda/`](cuda/)).
+  kernel, run on a Tesla T4, is best at 4, and the RTX 3070 Ti at 4 to 8, where the M4 Pro's
+  settings run at 178 tokens/s against 262 for the fused workgroup kernels. So other GPUs want
+  their own settings; the tune page measures them. On the T4, one token's matrices take 2.8–2.9
+  ms, about the same as on the M4 Pro ([`cuda/`](cuda/)).
 
 ## License
 
