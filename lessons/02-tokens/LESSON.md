@@ -112,7 +112,7 @@ whole table their RMS runs from 0.0095 to 0.0431.
 The table holds 151,936 × 1,024 = 155,582,464 numbers, 311 MB in bf16 and 26% of the whole model. It has
 267 more rows than the tokenizer has ids (151,936 vs 151,669): padding, to a round 1,187 × 128. Those
 rows are never looked up, but they still get a score at the output, so code that picks tokens should
-ignore them (the GPU engine's `validVocab`, `web/engine/model.js:46`).
+ignore them (the GPU engine's `validVocab`, `web/engine/model.js:49`).
 
 The same table comes back at the very end, where it turns the last vector into scores (lesson 8). On the
 GPU, the `embed` kernel (`web/engine/kernels.js:46`) copies one bf16 row into a float32 vector, and
