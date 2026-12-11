@@ -1,6 +1,9 @@
 # Qwen3 in a browser tab, from scratch
 
-[![A language model, in this tab: tokens per second rising from 120 to 318 as each optimization is added](web/og.png)](https://aarxa.github.io/qwen3-webgpu/)
+[![The demo page writing a story while each optimization is switched off in turn: 313, 288, 239, 144, 118, then 102 tokens a second](web/demo.gif)](https://aarxa.github.io/qwen3-webgpu/)
+
+*The demo on an Apple M4 Pro, with each optimization switched off in turn. These answers are 512 tokens long, so the
+speeds sit a little under the 128-token figures below.*
 
 **Try it: <https://aarxa.github.io/qwen3-webgpu/>.** It needs a browser with WebGPU, such as a
 recent Chrome or Edge on a desktop. The 8-bit weights are a 633 MB download from Hugging Face,
