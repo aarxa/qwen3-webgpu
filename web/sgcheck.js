@@ -4,16 +4,19 @@
 //    subgroup_invocation_id, subgroup_size, how many threads its subgroupAdd saw, and the lowest
 //    local_invocation_index in its subgroup. The subgroup matrix kernel assumes subgroups are the
 //    aligned blocks of 32 consecutive threads (lane = index % 32); this shows whether that holds.
+//    Then whether the lanes come back together after a branch only one lane takes: the subgroup
+//    matrix kernel used to end with subgroupAdd, then `if (lane == r) store`, then the next
+//    subgroupAdd, and on NVIDIA under Direct3D 12 that next sum missed lanes.
 // 2. The subgroup matrix × vector kernel (kernels.js matvecSG), in every format, variant and
 //    (rows per subgroup, threads per workgroup) setting, on random data, against the CPU.
 //
 // Results end up in window.__sgcheck.
 
 import { GPU, initGPU } from "./engine/gpu.js";
-import * as K from "./engine/kernels.js";
+import { checkMatvecSG, rng } from "./engine/selftest.js";
 
 const out = document.getElementById("log");
-const R = { done: false, mapping: [], matvec: [] };
+const R = { done: false, mapping: [], rejoin: [], matvec: [] };
 window.__sgcheck = R;
 const log = (s, cls) => {
   const line = document.createElement("span");
@@ -21,43 +24,6 @@ const log = (s, cls) => {
   line.textContent = s + "\n";
   out.appendChild(line);
 };
-
-// Exact 16-bit values: random bit patterns are generated first and decoded for the CPU reference,
-// so the GPU and the CPU start from identical numbers.
-const fb = new Float32Array(1), ub = new Uint32Array(fb.buffer);
-const fromBF16 = (h) => { ub[0] = h << 16; return fb[0]; };
-const toBF16 = (x) => { fb[0] = x; return ub[0] >>> 16; }; // truncate; the decoded value is what counts
-const fromF16 = (h) => {
-  const e = (h >> 10) & 31, m = h & 1023, s = h & 0x8000 ? -1 : 1;
-  return s * (e === 0 ? m * 2 ** -24 : (1 + m / 1024) * 2 ** (e - 15));
-};
-const rand = () => Math.random() * 2 - 1;
-
-// A random matrix of `rows` × `cols` in the given format, as the GPU buffers and as float64 for the CPU.
-function makeMatrix(rows, cols, fmt) {
-  const ref = new Float64Array(rows * cols);
-  if (fmt === "bf16") {
-    const h = new Uint16Array(rows * cols);
-    for (let i = 0; i < h.length; i++) { h[i] = toBF16(rand() * 0.1); ref[i] = fromBF16(h[i]); }
-    return { W: h, S: null, ref };
-  }
-  const groups = (rows * cols) / 32;
-  const sc = new Uint16Array(groups + (groups & 1));
-  for (let g = 0; g < groups; g++) sc[g] = ((10 + Math.floor(Math.random() * 4)) << 10) | Math.floor(Math.random() * 1024);
-  if (fmt === 8) {
-    const q = new Int8Array(rows * cols);
-    for (let i = 0; i < q.length; i++) { q[i] = Math.floor(Math.random() * 255) - 127; ref[i] = q[i] * fromF16(sc[i >> 5]); }
-    return { W: q, S: sc, ref };
-  }
-  // 4-bit: eight weights per u32, weight e of the eight at bits 4e, stored as (w + 8).
-  const words = new Uint32Array((rows * cols) / 8);
-  for (let i = 0; i < rows * cols; i++) {
-    const w = Math.floor(Math.random() * 16) - 8;
-    words[i >> 3] |= (w + 8) << (4 * (i & 7));
-    ref[i] = w * fromF16(sc[i >> 5]);
-  }
-  return { W: words, S: sc, ref };
-}
 
 async function mappingTest(gpu) {
   log("1. How threads are grouped into subgroups");
@@ -100,6 +66,37 @@ fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_index) 
       + `lane ≠ index % 32 for ${laneOff} of ${WGS * T}, subgroup not the aligned block of 32 for ${blockOff}`, ok ? "pass" : "fail");
     for (const e of examples) log(`      ${e}`, "fail");
   }
+
+  // Four subgroupAdd(1) in a row, each followed by a store that only lane r makes, as the matrix
+  // kernel used to end; then the same with every sum before the first store, as it ends now. Every
+  // sum should count all 32 lanes.
+  const WGS = 4, RR = 4;
+  for (const [name, sumsFirst, counts] of [["sum, store, sum, store (the old ending)", false, false], ["all sums, then the stores (the new ending)", true, true]]) {
+    const sums = Array.from({ length: RR }, (_, r) => `let s${r} = subgroupAdd(1u);`);
+    const stores = Array.from({ length: RR }, (_, r) => `if (lane == ${r}u) { o[wid.x * ${RR}u + ${r}u] = s${r}; }`);
+    const body = sumsFirst ? [...sums, ...stores] : sums.flatMap((t, r) => [t, stores[r]]);
+    const code = /* wgsl */ `
+enable subgroups;
+@group(0) @binding(0) var<storage, read_write> o: array<u32>;
+@compute @workgroup_size(32)
+fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(subgroup_invocation_id) lane: u32) {
+  ${body.join("\n  ")}
+}`;
+    const pipe = await gpu.pipeline(`sgrejoin:${sumsFirst}`, code);
+    const buf = gpu.buffer(WGS * RR * 4);
+    const enc = gpu.device.createCommandEncoder();
+    const pass = enc.beginComputePass();
+    pass.setPipeline(pipe);
+    pass.setBindGroup(0, gpu.bindGroup(pipe, [buf]));
+    pass.dispatchWorkgroups(WGS);
+    pass.end();
+    gpu.device.queue.submit([enc.finish()]);
+    const v = [...(await gpu.read(buf, WGS * RR * 4, 0, Uint32Array))];
+    const ok = v.every((t) => t === 32);
+    R.rejoin.push({ name, ok, counts, seen: v });
+    log(`   ${name}: the ${RR} sums saw ${v.slice(0, RR).join(", ")} lanes${ok ? "" : counts ? "" : " (expected on some GPUs; the kernel no longer ends this way)"}`,
+      ok ? "pass" : counts ? "fail" : "");
+  }
 }
 
 async function matvecTest(gpu) {
@@ -111,62 +108,20 @@ async function matvecTest(gpu) {
     { name: "add, K 3072", K: 3072, opts: { add: true } },
     { name: "gate+up, norm", K: 1024, opts: { norm: true, gateUp: true } },
   ];
-  const S = GPUBufferUsage.STORAGE;
+  const rand = rng(1);
   for (const fmt of [8, 4, "bf16"]) {
     for (const v of VARIANTS) {
-      const Kd = v.K, rows = v.opts.gateUp ? 2 * N : N;
-      const M = makeMatrix(rows, Kd, fmt);
-      const x = Float32Array.from({ length: Kd }, rand);
-      const nwBits = Uint16Array.from({ length: Kd }, () => toBF16(0.5 + Math.random()));
-      const nw = Float64Array.from(nwBits, fromBF16);
-      const y0 = Float32Array.from({ length: N }, rand);
-      // CPU reference in float64.
-      let inv = 1;
-      if (v.opts.norm) inv = 1 / Math.sqrt(x.reduce((a, t) => a + t * t, 0) / Kd + 1e-6);
-      const xs = Float64Array.from(x, (t, k) => (v.opts.norm ? t * nw[k] : t));
-      const dot = (r) => { let s = 0; for (let k = 0; k < Kd; k++) s += M.ref[r * Kd + k] * xs[k]; return s * inv; };
-      const ref = new Float64Array(N);
-      for (let n = 0; n < N; n++) {
-        if (v.opts.gateUp) { const g = dot(n), u = dot(n + N); ref[n] = (g / (1 + Math.exp(-g))) * u; }
-        else ref[n] = (v.opts.add ? y0[n] : 0) + dot(n);
-      }
-      const maxRef = ref.reduce((a, t) => Math.max(a, Math.abs(t)), 0);
-      // GPU buffers.
-      const Wb = gpu.buffer(M.W.byteLength, S); gpu.write(Wb, M.W);
-      const Sb = M.S ? gpu.buffer(M.S.byteLength, S) : null; if (Sb) gpu.write(Sb, M.S);
-      const xb = gpu.buffer(Kd * 4, S); gpu.write(xb, x);
-      const yb = gpu.buffer(N * 4, S);
-      const nwb = gpu.buffer(Kd * 2, S); gpu.write(nwb, nwBits);
       const row = [];
       for (const THREADS of [32, 64, 128, 256]) {
         for (const RPS of [1, 2, 4, 8]) {
-          const perWG = (THREADS / 32) * RPS;
-          if (N % perWG) continue;
-          const code = K.matvecSG({ N, K: Kd, fmt, ...v.opts, RPS, THREADS });
-          const pipe = await gpu.pipeline(`sgcheck:${fmt}:${v.name}:${RPS}:${THREADS}`, code);
-          gpu.write(yb, v.opts.add ? y0 : new Float32Array(N));
-          const enc = gpu.device.createCommandEncoder();
-          const pass = enc.beginComputePass();
-          pass.setPipeline(pipe);
-          pass.setBindGroup(0, gpu.bindGroup(pipe, [Wb, ...(Sb ? [Sb] : []), xb, yb, ...(v.opts.norm ? [nwb] : [])]));
-          pass.dispatchWorkgroups(N / perWG);
-          pass.end();
-          gpu.device.queue.submit([enc.finish()]);
-          const y = await gpu.read(yb, N * 4);
-          let worst = 0, bad = 0;
-          for (let n = 0; n < N; n++) {
-            const e = Math.abs(y[n] - ref[n]) / maxRef;
-            worst = Math.max(worst, e || (Number.isNaN(y[n]) ? Infinity : 0));
-            if (!(e < 1e-3)) bad++;
-          }
-          const ok = worst < 1e-3;
-          R.matvec.push({ fmt: String(fmt), variant: v.name, THREADS, RPS, ok, worst, badRows: bad });
-          row.push(`${THREADS}/${RPS} ${ok ? "ok" : `✗ ${bad} rows`}`);
+          if (N % ((THREADS / 32) * RPS)) continue;
+          const r = await checkMatvecSG(gpu, { N, K: v.K, fmt, ...v.opts, RPS, THREADS }, rand);
+          R.matvec.push({ fmt: String(fmt), variant: v.name, THREADS, RPS, ok: r.ok, worst: r.worst, badRows: r.bad });
+          row.push(`${THREADS}/${RPS} ${r.ok ? "ok" : `✗ ${r.bad} rows`}`);
         }
       }
       const allOk = R.matvec.filter((r) => r.fmt === String(fmt) && r.variant === v.name).every((r) => r.ok);
       log(`   ${String(fmt === "bf16" ? "bf16" : `${fmt}-bit`).padEnd(6)} ${v.name.padEnd(14)} (threads/rows per subgroup) ${row.join(", ")}`, allOk ? "pass" : "fail");
-      [Wb, Sb, xb, yb, nwb].forEach((b) => b?.destroy());
     }
   }
 }
@@ -178,8 +133,9 @@ async function main() {
   if (!gpu.features.has("subgroups")) { log("This GPU or browser doesn't offer subgroups: nothing to check."); R.done = true; return; }
   await mappingTest(gpu);
   await matvecTest(gpu);
-  const failed = R.mapping.filter((m) => !m.ok).length + R.matvec.filter((m) => !m.ok).length;
-  log(`\n${failed ? `${failed} check(s) failed` : `all ${R.mapping.length + R.matvec.length} checks pass`}`, failed ? "fail" : "pass");
+  const counted = [...R.mapping, ...R.rejoin.filter((r) => r.counts), ...R.matvec];
+  const failed = counted.filter((m) => !m.ok).length;
+  log(`\n${failed ? `${failed} check(s) failed` : `all ${counted.length} checks pass`}`, failed ? "fail" : "pass");
   R.done = true;
 }
 

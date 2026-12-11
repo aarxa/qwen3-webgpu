@@ -860,12 +860,16 @@ export const matvecSG = ({ N, K, fmt, norm = false, add = false, gateUp = false,
     const { lines, expr } = chunkDot(fmt, `${gi} * ${VPC}u`);
     return `{ let ${gi} = (${row}) * ${GPR}u + j; ${lines} ${name} += (${expr})${quant ? ` * scale_at(${gi})` : ""}; }`;
   }).join("\n      ");
-  const finish = outs.map((r) => {
-    const v = gateUp
-      ? `let g = subgroupAdd(g${r}) * inv; let u = subgroupAdd(u${r}) * inv; let v${r} = g / (1.0 + exp(-g)) * u;`
-      : `let v${r} = subgroupAdd(a${r}) * inv;`;
+  // Every subgroupAdd comes before the first store. Each store is behind `if (lane == r)`, and on
+  // NVIDIA under Direct3D 12 the lanes didn't always come back together after that if: a
+  // subgroupAdd placed after it summed only some of the lanes, so every row but the first came out
+  // wrong (found with web/sgcheck.html on an RTX 3070 Ti).
+  const sums = outs.map((r) => gateUp
+    ? `let g${r}s = subgroupAdd(g${r}) * inv; let u${r}s = subgroupAdd(u${r}) * inv; let v${r} = g${r}s / (1.0 + exp(-g${r}s)) * u${r}s;`
+    : `let v${r} = subgroupAdd(a${r}) * inv;`).join("\n  ");
+  const finish = sums + "\n  " + outs.map((r) => {
     const store = add ? `y[n0 + ${r}u] = y[n0 + ${r}u] + v${r};` : `y[n0 + ${r}u] = v${r};`;
-    return `{ ${v} if (lane == ${r}u) { ${store} } }`;
+    return `if (lane == ${r}u) { ${store} }`;
   }).join("\n  ");
   return /* wgsl */ `
 enable subgroups;

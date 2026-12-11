@@ -66,6 +66,11 @@ async function main() {
     : await loadQuantized(gpu.device, quantDir(FORMAT), progress);
   log(`weights (${FORMAT}) on the GPU in ${((performance.now() - t0) / 1000).toFixed(1)} s`);
   const model = await Qwen3GPU.create(gpu, cfg, weights, { maxCtx: 1024 });
+  if (model.subgroupCheck) {
+    const f = model.subgroupCheck;
+    check("subgroup kernel matches the CPU at every setting the model uses", !f.length,
+      f.length ? `wrong at ${f.map((s) => `N ${s.N} K ${s.K} ${s.fmt}${s.norm ? " norm" : ""}${s.add ? " add" : ""}${s.gateUp ? " gate+up" : ""} rows/subgroup ${s.RPS}`).join("; ")}; the model fell back to the workgroup kernels` : "");
+  }
   const cases = await Promise.all(CASES.map((c) => golden(c)));
   const cases16 = await Promise.all(CASES.map((c) => golden(c, true)));
 
