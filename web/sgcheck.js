@@ -9,14 +9,17 @@
 //    subgroupAdd, and on NVIDIA under Direct3D 12 that next sum missed lanes.
 // 2. The subgroup matrix × vector kernel (kernels.js matvecSG), in every format, variant and
 //    (rows per subgroup, threads per workgroup) setting, on random data, against the CPU.
+// 3. Rounding to 16 bits, as the 16-bit KV cache does: the browser's pack2x16float and the
+//    engine's own f16_bits, against Float16Array (round to nearest, ties to even).
 //
 // Results end up in window.__sgcheck.
 
 import { GPU, initGPU } from "./engine/gpu.js";
 import { checkMatvecSG, rng } from "./engine/selftest.js";
+import { F16 } from "./engine/kernels.js";
 
 const out = document.getElementById("log");
-const R = { done: false, mapping: [], rejoin: [], matvec: [] };
+const R = { done: false, mapping: [], rejoin: [], matvec: [], rounding: [] };
 window.__sgcheck = R;
 const log = (s, cls) => {
   const line = document.createElement("span");
@@ -126,6 +129,75 @@ async function matvecTest(gpu) {
   }
 }
 
+async function roundingTest(gpu) {
+  log("\n3. Rounding 32-bit numbers to 16 bits (for the 16-bit KV cache), against round to nearest, ties to even");
+  if (typeof Float16Array === "undefined") { log("   this browser has no Float16Array to compare with: skipped"); return; }
+  // Test numbers as f32 bit patterns: random ones across the 16-bit range and a little beyond,
+  // exact ties (halfway between two 16-bit values) among the normal and the subnormal numbers,
+  // and the edges.
+  const rand = rng(3), bits = [];
+  const ri = (n) => Math.floor(rand() * n);
+  for (let i = 0; i < 32768; i++) bits.push(((ri(2) << 31) | ((100 + ri(46)) << 23) | ri(1 << 23)) >>> 0);
+  for (let i = 0; i < 16384; i++) bits.push(((ri(2) << 31) | ((113 + ri(30)) << 23) | (ri(1 << 23) & ~0x1fff) | 0x1000) >>> 0);
+  for (let i = 0; i < 4096; i++) {
+    const e = 102 + ri(11), sh = 126 - e;
+    bits.push(((ri(2) << 31) | (e << 23) | (((ri(1 << 23) >> sh) << sh) & 0x7fffff) | ((1 << (sh - 1)) & 0x7fffff)) >>> 0); // at sh 24 the implicit bit is the half
+  }
+  bits.push(0x477fe000, 0x477fefff, 0x477ff000, 0x38800000, 0x33800000, 0x33000000, 0x33400000, 0x7f800000, 0x80000000, 0);
+  const n = bits.length;
+  const xs = new Uint32Array(bits);
+  const ties = new Set();
+  for (let i = 32768; i < 32768 + 16384 + 4096; i++) ties.add(i);
+
+  // The CPU's answer.
+  const f32 = new Float32Array(xs.buffer), h = new Float16Array(1), hb = new Uint16Array(h.buffer);
+  const want = new Uint32Array(n);
+  for (let i = 0; i < n; i++) { h[0] = f32[i]; want[i] = hb[0]; }
+
+  const code = /* wgsl */ `
+${F16}
+@group(0) @binding(0) var<storage, read> xin: array<u32>;
+@group(0) @binding(1) var<storage, read_write> o: array<u32>;
+@compute @workgroup_size(64)
+fn main(@builtin(global_invocation_id) g: vec3<u32>) {
+  let i = g.x;
+  if (i >= ${n}u) { return; }
+  let x = bitcast<f32>(xin[i]);
+  o[2u * i] = pack2x16float(vec2<f32>(x, 0.0)) & 0xffffu;
+  o[2u * i + 1u] = f16_bits(x);
+}`;
+  const pipe = await gpu.pipeline("sgcheck:round", code);
+  const xb = gpu.buffer(n * 4); gpu.write(xb, xs);
+  const ob = gpu.buffer(n * 8);
+  const enc = gpu.device.createCommandEncoder();
+  const pass = enc.beginComputePass();
+  pass.setPipeline(pipe);
+  pass.setBindGroup(0, gpu.bindGroup(pipe, [xb, ob]));
+  pass.dispatchWorkgroups(Math.ceil(n / 64));
+  pass.end();
+  gpu.device.queue.submit([enc.finish()]);
+  const o = await gpu.read(ob, n * 8, 0, Uint32Array);
+  [xb, ob].forEach((b) => b.destroy());
+
+  for (const [name, k, counts] of [["the browser's pack2x16float", 0, false], ["the engine's f16_bits", 1, true]]) {
+    let off = 0, offTies = 0, down = 0, up = 0;
+    const examples = [];
+    for (let i = 0; i < n; i++) {
+      const got = o[2 * i + k];
+      if (got === want[i]) continue;
+      off++;
+      if (ties.has(i)) offTies++;
+      if ((got & 0x7fff) < (want[i] & 0x7fff)) down++; else up++;
+      if (examples.length < 4) examples.push(`0x${xs[i].toString(16).padStart(8, "0")} (${f32[i]}): got 0x${got.toString(16)}, want 0x${want[i].toString(16)}`);
+    }
+    const ok = off === 0;
+    R.rounding.push({ name, ok, counts, tested: n, off, offTies, towardZero: down, awayFromZero: up, examples });
+    log(`   ${name}: ${off} of ${n} differ${off ? ` (${offTies} of them exact ties; ${down} rounded toward zero, ${up} away from it)` : ""}`,
+      ok ? "pass" : counts ? "fail" : "");
+    for (const e of examples) log(`      ${e}`, counts ? "fail" : "");
+  }
+}
+
 async function main() {
   const gpu = new GPU(await initGPU());
   R.adapter = gpu.info ? { vendor: gpu.info.vendor, architecture: gpu.info.architecture, subgroupMinSize: gpu.info.subgroupMinSize, subgroupMaxSize: gpu.info.subgroupMaxSize } : null;
@@ -133,7 +205,8 @@ async function main() {
   if (!gpu.features.has("subgroups")) { log("This GPU or browser doesn't offer subgroups: nothing to check."); R.done = true; return; }
   await mappingTest(gpu);
   await matvecTest(gpu);
-  const counted = [...R.mapping, ...R.rejoin.filter((r) => r.counts), ...R.matvec];
+  await roundingTest(gpu);
+  const counted = [...R.mapping, ...R.rejoin.filter((r) => r.counts), ...R.matvec, ...R.rounding.filter((r) => r.counts)];
   const failed = counted.filter((m) => !m.ok).length;
   log(`\n${failed ? `${failed} check(s) failed` : `all ${counted.length} checks pass`}`, failed ? "fail" : "pass");
   R.done = true;

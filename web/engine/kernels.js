@@ -217,9 +217,37 @@ fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_index) 
 // ---------------------------------------------------------------------------------------------
 // Per-head RMSNorm + rotary position embedding (RoPE), see lesson 05.
 
+// ---- Rounding to 16 bits ----
+// The 16-bit cache rounds each number to the nearest 16-bit value, ties to even, the same as
+// NumPy, which the 16-bit cache checks compare against. WGSL's own pack2x16float may round either
+// way when a number falls between two 16-bit values, and GPUs differ (an RTX 3070 Ti under
+// Direct3D 12 came out measurably off), so the kernels do the rounding themselves: the same bits
+// on every GPU. web/sgcheck.html compares f16_bits with the browser's Float16Array.
+export const F16 = /* wgsl */ `
+fn f16_bits(x: f32) -> u32 {
+  let b = bitcast<u32>(x);
+  let sign = (b >> 16u) & 0x8000u;
+  let a = b & 0x7fffffffu;
+  if (a > 0x7f800000u) { return sign | 0x7e00u; }                // NaN
+  if (a >= 0x477ff000u) { return sign | 0x7c00u; }               // 65520 and up: infinity
+  if (a >= 0x38800000u) {                                        // normal 16-bit numbers
+    let m = a - 0x38000000u;                                     // exponent bias 127 -> 15
+    return sign | ((m + 0xfffu + ((m >> 13u) & 1u)) >> 13u);     // drop 13 bits, ties to even
+  }
+  if (a < 0x33000000u) { return sign; }                          // under half the smallest: zero
+  // The 16-bit subnormals, counted in steps of 2^-24 (rounding up can reach the smallest normal).
+  let s = 126u - (a >> 23u);                                     // 14 to 24
+  let mant = (a & 0x7fffffu) | 0x800000u;
+  let q = mant >> s;
+  let rem = mant & ((1u << s) - 1u);
+  let half = 1u << (s - 1u);
+  return sign | (q + select(0u, 1u, rem > half || (rem == half && (q & 1u) == 1u)));
+}
+fn pack_f16x2(v: vec2<f32>) -> u32 { return f16_bits(v.x) | (f16_bits(v.y) << 16u); }`;
+
 // ---- How the KV cache is stored ----
 // 32-bit: one f32 per number. 16-bit (KV16): two numbers packed into each u32 with
-// pack2x16float, which halves the bytes attention reads per token. Kernels read the cache through
+// pack_f16x2 (above), which halves the bytes attention reads per token. Kernels read the cache through
 // name4(i) (four numbers; i counts in fours) and name1(i) (one number), so the attention code is
 // the same for both.
 const kvType = (KV16, four = false) => (KV16 ? (four ? "vec2<u32>" : "u32") : four ? "vec4<f32>" : "f32");
@@ -279,6 +307,7 @@ fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_index) 
 // Unfused: copy this token's k and v into the KV cache at its position.
 export const kvStore = ({ NQ, KVW, KV16 = false }) => /* wgsl */ `
 ${STATE}
+${KV16 ? F16 : ""}
 @group(0) @binding(0) var<storage, read> qkv: array<f32>;
 @group(0) @binding(1) var<storage, read> state: State;
 @group(0) @binding(2) var<storage, read_write> kc: array<${kvType(KV16)}>;
@@ -290,8 +319,8 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>) {
   // Each thread packs two neighbouring numbers into one u32.
   if (i >= ${KVW / 2}u) { return; }
   let a = ${NQ}u + 2u * i;
-  kc[p * ${KVW / 2}u + i] = pack2x16float(vec2<f32>(qkv[a], qkv[a + 1u]));
-  vc[p * ${KVW / 2}u + i] = pack2x16float(vec2<f32>(qkv[a + ${KVW}u], qkv[a + ${KVW + 1}u]));` : `
+  kc[p * ${KVW / 2}u + i] = pack_f16x2(vec2<f32>(qkv[a], qkv[a + 1u]));
+  vc[p * ${KVW / 2}u + i] = pack_f16x2(vec2<f32>(qkv[a + ${KVW}u], qkv[a + ${KVW + 1}u]));` : `
   if (i >= ${KVW}u) { return; }
   kc[p * ${KVW}u + i] = qkv[${NQ}u + i];
   vc[p * ${KVW}u + i] = qkv[${NQ + KVW}u + i];`}
@@ -305,6 +334,7 @@ export const qkNormRopeStore = ({ NH, NKV, HD, eps, KV16 = false, ROWS = false }
   return /* wgsl */ `
 ${ROWS ? BATCH : STATE}
 ${BF16}
+${KV16 ? F16 : ""}
 @group(0) @binding(0) var<storage, read_write> qkv: array<f32>;
 ${ROWS ? "@group(0) @binding(1) var<storage, read> batch: Batch;" : "@group(0) @binding(1) var<storage, read> state: State;"}
 @group(0) @binding(2) var<storage, read> qn: array<u32>;
@@ -331,7 +361,7 @@ fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_index) 
     let j = g - ${NH + NKV}u;${KV16 ? `
     if (d < ${HD / 2}u) {
       let a = rb + NQ + KVW + j * ${HD}u + 2u * d;
-      vc[(${POS} * KVW + j * ${HD}u) / 2u + d] = pack2x16float(vec2<f32>(qkv[a], qkv[a + 1u]));
+      vc[(${POS} * KVW + j * ${HD}u) / 2u + d] = pack_f16x2(vec2<f32>(qkv[a], qkv[a + 1u]));
     }` : `
     vc[${POS} * KVW + j * ${HD}u + d] = qkv[rb + NQ + KVW + j * ${HD}u + d];`}
     return;
@@ -348,7 +378,7 @@ fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_index) 
     kp[d] = r;
     workgroupBarrier();
     if (d < ${HD / 2}u) {
-      kc[(p * KVW + (g - ${NH}u) * ${HD}u) / 2u + d] = pack2x16float(vec2<f32>(kp[2u * d], kp[2u * d + 1u]));
+      kc[(p * KVW + (g - ${NH}u) * ${HD}u) / 2u + d] = pack_f16x2(vec2<f32>(kp[2u * d], kp[2u * d + 1u]));
     }` : `
     kc[p * KVW + (g - ${NH}u) * ${HD}u + d] = r;`}
   }

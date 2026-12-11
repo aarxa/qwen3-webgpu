@@ -68,12 +68,13 @@ export class Qwen3GPU {
     const q = this.quant;
     const lb = q ? q.layerBits : "bf16", eb = q ? q.embedBits : "bf16";
     const sg = (N, Kd, fmt, extra = {}) => ({ N, K: Kd, fmt, eps: d.eps, ...extra });
-    // The same shapes as the subgroup kernels in _init.
+    // The same shapes as the subgroup kernels in _init. If the check itself breaks (a shader that
+    // won't compile, say), that counts as a failure too.
     const failed = await subgroupMatvecFailures(this.gpu, [
       sg(d.NQ, d.H, lb), sg(d.KVW, d.H, lb), sg(d.H, d.NQ, lb), sg(d.I, d.H, lb), sg(d.H, d.I, lb), sg(d.V, d.H, eb),
       sg(d.NQ + 2 * d.KVW, d.H, lb, { norm: true }), sg(d.H, d.NQ, lb, { add: true }),
       sg(d.I, d.H, lb, { norm: true, gateUp: true }), sg(d.H, d.I, lb, { add: true }), sg(d.V, d.H, eb, { norm: true }),
-    ]);
+    ]).catch((e) => [{ error: String(e) }]);
     this.subgroupCheck = failed;
     if (failed.length) {
       console.warn("The subgroup kernel gave wrong answers on this GPU; using the workgroup kernels instead.", failed);

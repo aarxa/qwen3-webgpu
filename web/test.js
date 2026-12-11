@@ -69,7 +69,7 @@ async function main() {
   if (model.subgroupCheck) {
     const f = model.subgroupCheck;
     check("subgroup kernel matches the CPU at every setting the model uses", !f.length,
-      f.length ? `wrong at ${f.map((s) => `N ${s.N} K ${s.K} ${s.fmt}${s.norm ? " norm" : ""}${s.add ? " add" : ""}${s.gateUp ? " gate+up" : ""} rows/subgroup ${s.RPS}`).join("; ")}; the model fell back to the workgroup kernels` : "");
+      f.length ? `wrong at ${f.map((s) => s.error ? `(the check itself failed: ${s.error})` : `N ${s.N} K ${s.K} ${s.fmt}${s.norm ? " norm" : ""}${s.add ? " add" : ""}${s.gateUp ? " gate+up" : ""} rows/subgroup ${s.RPS}`).join("; ")}; the model fell back to the workgroup kernels` : "");
   }
   const cases = await Promise.all(CASES.map((c) => golden(c)));
   const cases16 = await Promise.all(CASES.map((c) => golden(c, true)));
