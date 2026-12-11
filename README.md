@@ -80,6 +80,10 @@ Other pages:
 - `web/bench.html?format=q8`: the speed-up ladder and per-kernel profiles.
 - `web/tune.html?format=q8`: the rows-per-subgroup sweep for each matrix shape.
 
+These pages also run on the published site, with the weights from Hugging Face, so testing another
+machine needs only a browser:
+<https://aarxa.github.io/qwen3-webgpu/web/test.html?format=q8>.
+
 To host the demo, put the `Qwen3-0.6B-q8` and `-q4` folders, plus `config.json` and `tokenizer.json`
 in `Qwen3-0.6B`, somewhere that serves them with CORS (a Hugging Face model repo works). Then open
 the page with `?models=<that url>`.
