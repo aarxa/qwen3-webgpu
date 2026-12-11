@@ -11,10 +11,10 @@ if (navigator.gpu) {
   const a = await navigator.gpu.requestAdapter({ powerPreference: "high-performance" });
   r.adapter = !!a;
   if (a) {
-    r.info = a.info ? { vendor: a.info.vendor, architecture: a.info.architecture, description: a.info.description } : null;
+    r.info = a.info ? { vendor: a.info.vendor, architecture: a.info.architecture, description: a.info.description, subgroupMinSize: a.info.subgroupMinSize, subgroupMaxSize: a.info.subgroupMaxSize } : null;
     r.features = [...a.features].sort();
     const L = a.limits;
-    r.limits = { maxBufferSize: L.maxBufferSize, maxStorageBufferBindingSize: L.maxStorageBufferBindingSize, maxComputeWorkgroupStorageSize: L.maxComputeWorkgroupStorageSize, maxComputeInvocationsPerWorkgroup: L.maxComputeInvocationsPerWorkgroup, maxComputeWorkgroupsPerDimension: L.maxComputeWorkgroupsPerDimension, maxStorageBuffersPerShaderStage: L.maxStorageBuffersPerShaderStage, subgroupMinSize: L.subgroupMinSize, subgroupMaxSize: L.subgroupMaxSize };
+    r.limits = { maxBufferSize: L.maxBufferSize, maxStorageBufferBindingSize: L.maxStorageBufferBindingSize, maxComputeWorkgroupStorageSize: L.maxComputeWorkgroupStorageSize, maxComputeInvocationsPerWorkgroup: L.maxComputeInvocationsPerWorkgroup, maxComputeWorkgroupsPerDimension: L.maxComputeWorkgroupsPerDimension, maxStorageBuffersPerShaderStage: L.maxStorageBuffersPerShaderStage, subgroupMinSize: L.subgroupMinSize ?? a.info?.subgroupMinSize, subgroupMaxSize: L.subgroupMaxSize ?? a.info?.subgroupMaxSize }; // newer Chrome has these in adapter.info
     if (new URLSearchParams(location.search).has("peak")) {
       out.textContent = "measuring fma throughput…";
       r.fmaPeak = await fmaPeak(await a.requestDevice());

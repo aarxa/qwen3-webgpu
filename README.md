@@ -129,7 +129,7 @@ the page with `?models=<that url>`.
 | What | Against | Result |
 | --- | --- | --- |
 | NumPy reference: every layer, final scores, greedy decoding of 4 prompts | Hugging Face transformers | 36 / 36 checks |
-| GPU engine: 28 layers + scores + greedy tokens, 9 kernel setups × 4 prompts; a 600-token prompt, batched against one position at a time; generation modes | Hugging Face (16-bit), NumPy with the same rounded weights (8/4-bit) and the same rounded KV cache (16-bit cache) | 128 / 128 per format |
+| GPU engine: 28 layers + scores + greedy tokens, 9 kernel setups × 4 prompts; a 600-token prompt, batched against one position at a time; generation modes; the subgroup kernel at every setting the model uses | Hugging Face (16-bit), NumPy with the same rounded weights (8/4-bit) and the same rounded KV cache (16-bit cache), the CPU | 129 / 129 per format, on an M4 Pro and an RTX 3070 Ti |
 | JS tokenizer: 583 texts, decoding, streaming, chat template | Hugging Face tokenizers / transformers | 5,429 / 5,429 |
 
 Layers must match to a relative error below 10⁻³, and greedy decoding must choose the same token at
@@ -167,12 +167,16 @@ lessons/           notes that walk through each part of the code
 - Long conversations still slow down: attention reads the whole cache every token.
 - The batched prompt needs 32-wide subgroups for its attention kernel; elsewhere the prompt goes
   one position at a time.
-- The subgroup kernels need 32-wide subgroups; elsewhere the engine falls back to the workgroup
-  kernels. Tested on Apple Silicon with Chrome.
+- The subgroup kernels need 32-wide subgroups; elsewhere, or if the check when a model loads finds
+  them giving wrong answers, the engine falls back to the workgroup kernels. Tested with Chrome on
+  an Apple M4 Pro (macOS) and an NVIDIA RTX 3070 Ti Laptop GPU (Windows 11, Direct3D 12), where
+  every check passes. The NVIDIA run found two bugs that Apple's GPU had hidden; see
+  [results/nvidia-rtx-3070-ti.md](results/nvidia-rtx-3070-ti.md).
 - Rows per subgroup were tuned on the M4 Pro, where 2 rows is best. The CUDA port of the same
-  kernel, run on a Tesla T4, is best at 4, so other GPUs may want their own settings; the tune
-  page measures them. On the T4, one token's matrices take 2.8–2.9 ms, about the same as here
-  ([`cuda/`](cuda/)).
+  kernel, run on a Tesla T4, is best at 4, and the RTX 3070 Ti at 4 to 8, where the M4 Pro's
+  settings run at 178 tokens/s against 262 for the fused workgroup kernels. So other GPUs want
+  their own settings; the tune page measures them. On the T4, one token's matrices take 2.8–2.9
+  ms, about the same as on the M4 Pro ([`cuda/`](cuda/)).
 
 ## License
 
