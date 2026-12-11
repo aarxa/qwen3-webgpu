@@ -127,7 +127,7 @@ export async function subgroupMatvecFailures(gpu, shapes, kind = "") {
   const rand = rng(2026);
   const done = new Set(), failed = [];
   for (const s of shapes) {
-    const { RPS, THREADS, KS } = K.sgConfig(s.N, s.fmt, s.gateUp, kind);
+    const { RPS, THREADS, KS } = K.sgConfig(s.N, s.fmt, s.gateUp, kind, s.K);
     const spec = { ...s, N: 256, RPS, THREADS, KS };
     const key = JSON.stringify(spec);
     if (done.has(key)) continue;

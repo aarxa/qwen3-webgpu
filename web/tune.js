@@ -43,13 +43,13 @@ async function main() {
     for (let c = 0; c < shape.copies; c++) {
       const W = gpu.buffer(wbytes(rows, shape.K, sfmt), S);
       const fill = new Uint32Array(Math.min(W.size / 4, 1 << 22)).map(() => (Math.random() * 2 ** 32) >>> 0);
-      for (let o = 0; o < W.size; o += fill.byteLength) gpu.write(W, fill, o) ;
+      for (let o = 0; o < W.size; o += fill.byteLength) gpu.write(W, fill.subarray(0, Math.min(fill.length, (W.size - o) / 4)), o);
       const Sc = sfmt === "bf16" ? null : gpu.buffer(sbytes(rows, shape.K, sfmt), S);
       if (Sc) gpu.write(Sc, new Uint16Array(Sc.size / 2).fill(0x2000));
       mats.push([W, Sc]);
     }
     log(`\n${shape.name}: ${shape.N} × ${shape.K}, ${(bytes / 1e6).toFixed(2)} MB per copy`);
-    const now = K.sgConfig(shape.N, sfmt, !!shape.opts.gateUp, kind);
+    const now = K.sgConfig(shape.N, sfmt, !!shape.opts.gateUp, kind, shape.K);
     const mine = [];
     for (const THREADS of [32, 64, 96, 128, 192, 256]) for (const KS of [1, 2, 3]) for (const RPS of [1, 2, 4, 8, 16]) {
       {

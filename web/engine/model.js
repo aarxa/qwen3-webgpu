@@ -331,8 +331,8 @@ export class Qwen3GPU {
     const perWg = this.quant ? K.Q_ROWS_PER_WG : K.matvecRowsPerWorkgroup;
     const fmt = (bits) => (this.quant ? bits : "bf16");
     // Workgroups needed for a matrix with n output rows.
-    const rows = (n, bits = this.quant?.layerBits, gateUp = false) =>
-      mv === "naive" ? Math.ceil(n / 64) : mv === "subgroup" ? n / K.sgRowsPerWorkgroup(n, fmt(bits), gateUp, this.gpuKind) : n / perWg;
+    const rows = (n, bits = this.quant?.layerBits, gateUp = false, Kd = d.H) =>
+      mv === "naive" ? Math.ceil(n / 64) : mv === "subgroup" ? n / K.sgRowsPerWorkgroup(n, fmt(bits), gateUp, this.gpuKind, Kd) : n / perWg;
     const F = mv === "subgroup" ? "subgroupFused" : "fused"; // fused kernels: the tuned or the subgroup kind
     const kv16 = this._kv16;          // fixed for the whole sequence by _setState
     const C = kv16 ? "16" : "";       // suffix of the kernels that touch the cache
@@ -386,22 +386,22 @@ export class Qwen3GPU {
       }
       if (fused) {
         const att = short ? sub(b.qkv, 0, d.NQ * 4) : b.att;
-        this._op(ops, "output projection", F + "O", short ? `${l}s` : l, [...this._mat(L + "o", d.NQ, 0, d.H, lb), att, b.x], rows(d.H));
+        this._op(ops, "output projection", F + "O", short ? `${l}s` : l, [...this._mat(L + "o", d.NQ, 0, d.H, lb), att, b.x], rows(d.H, lb, false, d.NQ));
       } else {
-        this._op(ops, "output projection", mv + "O", l, [...this._mat(L + "o", d.NQ, 0, d.H, lb), b.att, b.o], rows(d.H));
+        this._op(ops, "output projection", mv + "O", l, [...this._mat(L + "o", d.NQ, 0, d.H, lb), b.att, b.o], rows(d.H, lb, false, d.NQ));
         this._op(ops, "residual adds", "addH", "o", [b.x, b.o], Math.ceil(d.H / 256));
       }
 
       // ---- MLP block ----
       if (fused) {
         this._op(ops, "MLP gate and up", F + "GateUp", l, [...this._mat(L + "gateup", d.H, 0, 2 * d.I, lb), b.x, b.act, w[L + "norm2"]], rows(d.I, lb, true));
-        this._op(ops, "MLP down", F + "Down", l, [...this._mat(L + "down", d.I, 0, d.H, lb), b.act, b.x], rows(d.H));
+        this._op(ops, "MLP down", F + "Down", l, [...this._mat(L + "down", d.I, 0, d.H, lb), b.act, b.x], rows(d.H, lb, false, d.I));
       } else {
         this._op(ops, "norms", "rmsnormH", `${l}b`, [b.x, w[L + "norm2"], b.h], 1);
         this._op(ops, "MLP gate and up", mv + "Up", `${l}g`, [...this._mat(L + "gateup", d.H, 0, d.I, lb), b.h, sub(b.gu, 0, d.I * 4)], rows(d.I));
         this._op(ops, "MLP gate and up", mv + "Up", `${l}u`, [...this._mat(L + "gateup", d.H, d.I, d.I, lb), b.h, sub(b.gu, d.I * 4, d.I * 4)], rows(d.I));
         this._op(ops, "MLP gate and up", "siluMul", "", [b.gu, b.act], Math.ceil(d.I / 256));
-        this._op(ops, "MLP down", mv + "Down", l, [...this._mat(L + "down", d.I, 0, d.H, lb), b.act, b.o], rows(d.H));
+        this._op(ops, "MLP down", mv + "Down", l, [...this._mat(L + "down", d.I, 0, d.H, lb), b.act, b.o], rows(d.H, lb, false, d.I));
         this._op(ops, "residual adds", "addH", "o", [b.x, b.o], Math.ceil(d.H / 256));
       }
 

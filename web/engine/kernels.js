@@ -845,24 +845,24 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>) {
 // latency; more and the registers run out.
 //
 // NVIDIA (an RTX 3070 Ti Laptop GPU; see results/nvidia-rtx-3070-ti.md): its memory takes longer
-// to answer, so it wants far more loads in flight: about 256 bytes per lane per step (8 rows at
-// 8 bits), as long as that still leaves at least 256 subgroups to spread over the GPU, and one
-// subgroup per workgroup once there are 512 or more.
+// to answer, so it wants far more loads in flight: 8 rows per subgroup, 16 for the output scores
+// and for 4- and 16-bit matrices that aren't gate+up, one subgroup per workgroup. The matrices with
+// only 1,024 rows would then leave the GPU half idle, so they take 4 rows each, or, when K is a
+// multiple of 3,072, 8 rows with each row's chunks split between 3 subgroups (KS).
 const CHUNK_BYTES = { bf16: 64, 8: 32, 4: 16 }; // bytes per 32-weight chunk
 export const sgKind = (info) => (info?.vendor === "nvidia" ? "nvidia" : "");
-export function sgConfig(N, fmt, gateUp = false, gpu = "") {
+export function sgConfig(N, fmt, gateUp = false, gpu = "", K = 1024) {
   if (gpu === "nvidia") {
-    let RPS = Math.min(8, 256 / CHUNK_BYTES[fmt]);
-    while (RPS > 1 && N / RPS < 256) RPS /= 2;
-    return { RPS, THREADS: N / RPS >= 512 ? 32 : 64, KS: 1 };
+    if (N <= 1024) return (K / 1024) % 3 === 0 ? { RPS: 8, THREADS: 96, KS: 3 } : { RPS: 4, THREADS: 32, KS: 1 };
+    return { RPS: N > 65536 || (!gateUp && fmt !== 8) ? 16 : 8, THREADS: 32, KS: 1 };
   }
   const big = N > 65536;
   const target = big ? 128 : 64;
   const RPS = Math.max(1, target / (CHUNK_BYTES[fmt] * (gateUp ? 2 : 1)));
   return { RPS, THREADS: big ? 128 : 64, KS: 1 };
 }
-export const sgRowsPerWorkgroup = (N, fmt, gateUp = false, gpu = "") => {
-  const { RPS, THREADS, KS } = sgConfig(N, fmt, gateUp, gpu);
+export const sgRowsPerWorkgroup = (N, fmt, gateUp = false, gpu = "", K = 1024) => {
+  const { RPS, THREADS, KS } = sgConfig(N, fmt, gateUp, gpu, K);
   return (THREADS / 32 / KS) * RPS;
 };
 
@@ -889,7 +889,7 @@ const chunkDot = (fmt, b) => {
 // workgroup memory, and the first subgroup of the KS finishes the rows.
 export const matvecSG = ({ N, K, fmt, norm = false, add = false, gateUp = false, eps = 1e-6, gpu = "",
                           RPS, THREADS, KS }) => {
-  const c = sgConfig(N, fmt, gateUp, gpu);
+  const c = sgConfig(N, fmt, gateUp, gpu, K);
   RPS ??= c.RPS; THREADS ??= c.THREADS; KS ??= c.KS;
   const quant = fmt !== "bf16";
   const VPC = fmt === "bf16" ? 4 : fmt / 4; // vec4<u32> per 32-weight chunk
