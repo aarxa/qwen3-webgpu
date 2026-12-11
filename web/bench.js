@@ -33,11 +33,13 @@ async function main() {
   const weights = FORMAT === "bf16"
     ? await loadSafetensors(gpu.device, BF16_URL, cfg)
     : await loadQuantized(gpu.device, quantDir(FORMAT));
-  const model = await Qwen3GPU.create(gpu, cfg, weights, { maxCtx: 2048, validVocab: 151669 });
+  const sg = params.get("sg");
+  const model = await Qwen3GPU.create(gpu, cfg, weights, { maxCtx: 2048, validVocab: 151669, gpuKind: sg === null ? undefined : sg === "default" ? "" : sg });
   const perToken = weightBytesPerToken(model.d, weights);
   results.bytesPerToken = perToken;
   results.browser = navigator.userAgent.match(/(Chrome|Firefox|Safari)\/[\d.]+/)?.[0] || "";
-  log(`${FORMAT}: ${(perToken / 1e6).toFixed(0)} MB of weights read per token\n`);
+  results.sgSettings = model.gpuKind || "default";
+  log(`${FORMAT}: ${(perToken / 1e6).toFixed(0)} MB of weights read per token; subgroup kernel settings: ${results.sgSettings}\n`);
 
   // A short chat prompt from the answer key; EOS is ignored so every run makes exactly TOKENS tokens.
   const prompt = (await (await fetch("../golden/chat_haiku.json")).json()).prompt_ids;

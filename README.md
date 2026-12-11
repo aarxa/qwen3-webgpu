@@ -8,7 +8,8 @@ kept by the browser after the first visit.
 
 An LLM inference engine written from scratch in WebGPU. It runs
 [Qwen3-0.6B](https://huggingface.co/Qwen/Qwen3-0.6B) on the GPU from inside a browser tab, at
-**318 tokens/s with 8-bit weights on an Apple M4 Pro**.
+**318 tokens/s with 8-bit weights on an Apple M4 Pro**, and 345 on an NVIDIA RTX 3070 Ti Laptop
+GPU.
 
 Every piece is hand-written: the safetensors parser, the 33 compute shaders, the BPE tokenizer, the
 8- and 4-bit quantizer and the sampler. There are no ML libraries and no runtime: about 3,300 lines
@@ -29,6 +30,10 @@ Apple M4 Pro (273 GB/s memory bandwidth), Chrome 156. Each run decodes 128 new t
 | 16-bit (original) | 1.19 GB | **194** | 231 GB/s (85% of peak) | 100% |
 | 8-bit | 633 MB | **318** | 201 GB/s (74%) | 97.5% |
 | 4-bit (8-bit output table) | 413 MB | **386** | 159 GB/s (58%) | 82.4% |
+
+On an NVIDIA RTX 3070 Ti Laptop GPU (Chrome 158, Windows 11, Direct3D 12), with its own kernel
+settings: **345** tokens/s at 8 bits (218 GB/s) and **359** at 4
+([results/nvidia-rtx-3070-ti.md](results/nvidia-rtx-3070-ti.md)).
 
 Decoding one token means reading every weight once, so speed is set by memory bandwidth.
 "Weight bandwidth" is bytes read per token × tokens/s. A 256-token prompt reaches its first token
@@ -106,7 +111,8 @@ the page with `?models=<that url>`.
 - **Matrix × vector is most of the time** (92–96% at short contexts). There are three kernels, from one thread per row to a
   subgroup kernel where 32 lanes own whole rows: input in registers, one `subgroupAdd` per row, no
   shared memory, no barriers. The number of rows per subgroup was tuned per shape: the sweet spot
-  is each lane loading about 64 bytes of weights per step, whatever the format.
+  is each lane loading about 64 bytes of weights per step on the M4 Pro, whatever the format, and
+  far more on NVIDIA GPUs (below).
 - **Fusion.** RMSNorm is folded into the next matrix kernel: the 32 lanes see all of x, so the sum
   of squares is one more `subgroupAdd`. Residual adds, SiLU × up, per-head norm, RoPE and the KV
   cache write are folded in too.
@@ -140,7 +146,7 @@ the page with `?models=<that url>`.
 | What | Against | Result |
 | --- | --- | --- |
 | NumPy reference: every layer, final scores, greedy decoding of 4 prompts | Hugging Face transformers | 36 / 36 checks |
-| GPU engine: 28 layers + scores + greedy tokens, 11 kernel setups × 4 prompts; a 600-token prompt, batched against one position at a time; generation modes; the subgroup kernel at every setting the model uses, and the one-job attention at both cache formats | Hugging Face (16-bit), NumPy with the same rounded weights (8/4-bit) and the same rounded KV cache (16-bit cache), the CPU | 158 / 158 per format on an M4 Pro; 129 / 129 on an RTX 3070 Ti, before the one-job attention |
+| GPU engine: 28 layers + scores + greedy tokens, 11 kernel setups × 4 prompts; a 600-token prompt, batched against one position at a time; generation modes; the subgroup kernel at every setting the model uses, and the one-job attention at both cache formats | Hugging Face (16-bit), NumPy with the same rounded weights (8/4-bit) and the same rounded KV cache (16-bit cache), the CPU | 158 / 158 per format, on an M4 Pro and an RTX 3070 Ti |
 | JS tokenizer: 583 texts, decoding, streaming, chat template | Hugging Face tokenizers / transformers | 5,429 / 5,429 |
 
 Layers must match to a relative error below 10⁻³, and greedy decoding must choose the same token at
@@ -182,15 +188,15 @@ lessons/           notes that walk through each part of the code
   them giving wrong answers, the engine falls back to the workgroup kernels. Tested with Chrome on
   an Apple M4 Pro (macOS) and an NVIDIA RTX 3070 Ti Laptop GPU (Windows 11, Direct3D 12), where
   every check passes. The NVIDIA run found two bugs that Apple's GPU had hidden; see
-  [results/nvidia-rtx-3070-ti.md](results/nvidia-rtx-3070-ti.md). The one-job attention came
-  after that run. It is written to avoid both bugs and is checked against the CPU when a model
-  loads (falling back to the split attention if it's wrong), but hasn't had the full checks on
-  NVIDIA yet.
-- Rows per subgroup were tuned on the M4 Pro, where 2 rows is best. The CUDA port of the same
-  kernel, run on a Tesla T4, is best at 4, and the RTX 3070 Ti at 4 to 8, where the M4 Pro's
-  settings run at 178 tokens/s against 262 for the fused workgroup kernels. So other GPUs want
-  their own settings; the tune page measures them. On the T4, one token's matrices take 2.8–2.9
-  ms, about the same as on the M4 Pro ([`cuda/`](cuda/)).
+  [results/nvidia-rtx-3070-ti.md](results/nvidia-rtx-3070-ti.md). The one-job attention, written
+  after that run to avoid both, is also checked against the CPU when a model loads (falling back
+  to the split attention if it's wrong).
+- Rows per subgroup are tuned per GPU. The M4 Pro is best at 2, and the CUDA port of the same
+  kernel, run on a Tesla T4, at 4. The RTX 3070 Ti wants 8 to 16, with MLP down's rows split
+  between 3 subgroups: that took its subgroup kernel from 178 tokens/s, slower than the fused
+  workgroup kernels' 262, to 320, and the whole engine to 345 at 8 bits and 359 at 4. NVIDIA GPUs
+  get those settings and every other GPU the M4 Pro's; the tune page measures them. On the T4,
+  one token's matrices take 2.8–2.9 ms, about the same as on the M4 Pro ([`cuda/`](cuda/)).
 
 ## License
 

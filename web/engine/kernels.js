@@ -837,20 +837,33 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>) {
 // fmt: "bf16" (16-bit weights, no scales) or 8 / 4 (quantized: weights W plus scales S).
 // gateUp: W holds gate rows then up rows; the output is SiLU(gate) · up.
 
-// How many rows each subgroup takes, and threads per workgroup. Tuned with web/tune.html on an
+// How many rows each subgroup takes (RPS), threads per workgroup, and how many subgroups share
+// each row (KS, below). Tuned with web/tune.html.
+//
 // M4 Pro: the sweet spot is each lane loading about 64 bytes of weights per step (128 for the
 // huge output-scores matrix), whatever the format. Fewer and the loads can't cover the memory
 // latency; more and the registers run out.
+//
+// NVIDIA (an RTX 3070 Ti Laptop GPU; see results/nvidia-rtx-3070-ti.md): its memory takes longer
+// to answer, so it wants far more loads in flight: 8 rows per subgroup, 16 for the output scores
+// and for 4- and 16-bit matrices that aren't gate+up, one subgroup per workgroup. The matrices with
+// only 1,024 rows would then leave the GPU half idle, so they take 4 rows each, or, when K is a
+// multiple of 3,072, 8 rows with each row's chunks split between 3 subgroups (KS).
 const CHUNK_BYTES = { bf16: 64, 8: 32, 4: 16 }; // bytes per 32-weight chunk
-export function sgConfig(N, fmt, gateUp = false) {
+export const sgKind = (info) => (info?.vendor === "nvidia" ? "nvidia" : "");
+export function sgConfig(N, fmt, gateUp = false, gpu = "", K = 1024) {
+  if (gpu === "nvidia") {
+    if (N <= 1024) return (K / 1024) % 3 === 0 ? { RPS: 8, THREADS: 96, KS: 3 } : { RPS: 4, THREADS: 32, KS: 1 };
+    return { RPS: N > 65536 || (!gateUp && fmt !== 8) ? 16 : 8, THREADS: 32, KS: 1 };
+  }
   const big = N > 65536;
   const target = big ? 128 : 64;
   const RPS = Math.max(1, target / (CHUNK_BYTES[fmt] * (gateUp ? 2 : 1)));
-  return { RPS, THREADS: big ? 128 : 64 };
+  return { RPS, THREADS: big ? 128 : 64, KS: 1 };
 }
-export const sgRowsPerWorkgroup = (N, fmt, gateUp = false) => {
-  const { RPS, THREADS } = sgConfig(N, fmt, gateUp);
-  return (THREADS / 32) * RPS;
+export const sgRowsPerWorkgroup = (N, fmt, gateUp = false, gpu = "", K = 1024) => {
+  const { RPS, THREADS, KS } = sgConfig(N, fmt, gateUp, gpu, K);
+  return (THREADS / 32 / KS) * RPS;
 };
 
 // Code for the dot product of one 32-weight chunk (starting at vec4 index `b` of W) with x0..x7.
@@ -871,13 +884,22 @@ const chunkDot = (fmt, b) => {
   return { lines, expr: terms.join(" + ") };
 };
 
-export const matvecSG = ({ N, K, fmt, norm = false, add = false, gateUp = false, eps = 1e-6,
-                          RPS = sgConfig(N, fmt, gateUp).RPS, THREADS = sgConfig(N, fmt, gateUp).THREADS }) => {
+// KS > 1 splits each row's chunks between KS subgroups of the workgroup, for matrices with too few
+// rows to keep a big GPU busy otherwise. Each subgroup sums its share, the shares meet in
+// workgroup memory, and the first subgroup of the KS finishes the rows.
+export const matvecSG = ({ N, K, fmt, norm = false, add = false, gateUp = false, eps = 1e-6, gpu = "",
+                          RPS, THREADS, KS }) => {
+  const c = sgConfig(N, fmt, gateUp, gpu, K);
+  RPS ??= c.RPS; THREADS ??= c.THREADS; KS ??= c.KS;
   const quant = fmt !== "bf16";
   const VPC = fmt === "bf16" ? 4 : fmt / 4; // vec4<u32> per 32-weight chunk
   const GPR = K / 32;                        // chunks per row
   if (GPR % 32) throw new Error(`matvecSG needs K to be a multiple of 1024, got ${K}`);
   const ITER = GPR / 32;                     // chunks per lane per row
+  const SGS = THREADS / 32;                  // subgroups per workgroup
+  if (SGS % KS || ITER % KS) throw new Error(`matvecSG: ${KS} subgroups per row doesn't divide ${SGS} subgroups or ${ITER} steps`);
+  const RG = SGS / KS;                       // groups of rows per workgroup
+  const NV = gateUp ? 2 * RPS : RPS;         // sums per subgroup
   // Output rows handled by this subgroup, and the weight rows each one reads.
   const outs = Array.from({ length: RPS }, (_, r) => r);
   const dots = gateUp
@@ -901,6 +923,28 @@ export const matvecSG = ({ N, K, fmt, norm = false, add = false, gateUp = false,
     const store = add ? `y[n0 + ${r}u] = y[n0 + ${r}u] + v${r};` : `y[n0 + ${r}u] = v${r};`;
     return `if (lane == ${r}u) { ${store} }`;
   }).join("\n  ");
+  // With KS > 1: every subgroupAdd first (as above), then lane 0 posts the subgroup's sums (row r's
+  // at r, and its up row's at RPS + r), and after the barrier lane r of the first subgroup adds up
+  // row r's KS shares and stores it.
+  const slot = `(rg * ${KS}u + kp) * ${NV}u`;
+  const finishSplit = `${dots.map(({ name }) => `let ${name}s = subgroupAdd(${name});`).join(" ")}
+  ${norm ? "let sss = subgroupAdd(ss);" : ""}
+  if (lane == 0u) {
+    ${outs.flatMap((r) => (gateUp ? [[`g${r}`, r], [`u${r}`, RPS + r]] : [[`a${r}`, r]])).map(([name, i]) => `part[${slot} + ${i}u] = ${name}s;`).join(" ")}
+    ${norm ? `ssp[rg * ${KS}u + kp] = sss;` : ""}
+  }
+  workgroupBarrier();
+  if (kp == 0u && lane < ${RPS}u) {
+    let n = n0 + lane;
+    var t = 0.0;${gateUp ? " var tu = 0.0;" : ""}${norm ? " var tss = 0.0;" : ""}
+    for (var k = 0u; k < ${KS}u; k++) {
+      let at = (rg * ${KS}u + k) * ${NV}u + lane;
+      t += part[at];${gateUp ? ` tu += part[at + ${RPS}u];` : ""}${norm ? ` tss += ssp[rg * ${KS}u + k];` : ""}
+    }
+    let inv = ${norm ? `1.0 / sqrt(tss / f32(${K}u) + ${f32(eps)})` : "1.0"};
+    ${gateUp ? "let g = t * inv; let v = g / (1.0 + exp(-g)) * (tu * inv);" : "let v = t * inv;"}
+    ${add ? "y[n] = y[n] + v;" : "y[n] = v;"}
+  }`;
   return /* wgsl */ `
 enable subgroups;
 ${BF16}
@@ -910,13 +954,17 @@ ${B("var<storage, read> xin: array<vec4<f32>>")}
 ${B("var<storage, read_write> y: array<f32>")}
 ${norm ? B("var<storage, read> nw: array<vec4<u32>>") : ""}
 ${quant ? QUANT : ""}
+${KS > 1 ? `var<workgroup> part: array<f32, ${SGS * NV}>;${norm ? `\nvar<workgroup> ssp: array<f32, ${SGS}>;` : ""}` : ""}
 @compute @workgroup_size(${THREADS})
 fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_index) li: u32,
         @builtin(subgroup_invocation_id) lane: u32) {
-  let n0 = (wid.x * ${THREADS / 32}u + li / 32u) * ${RPS}u;
+  ${KS > 1
+    ? `let rg = (li / 32u) / ${KS}u; let kp = (li / 32u) % ${KS}u; // row group, and which share of the chunks
+  let n0 = (wid.x * ${RG}u + rg) * ${RPS}u;`
+    : `let n0 = (wid.x * ${THREADS / 32}u + li / 32u) * ${RPS}u;`}
   ${dots.map(({ name }) => `var ${name} = 0.0;`).join(" ")}
   var ss = 0.0;
-  for (var it = 0u; it < ${ITER}u; it++) {
+  for (var it = ${KS > 1 ? `kp * ${ITER / KS}u` : "0u"}; it < ${KS > 1 ? `kp * ${ITER / KS}u + ${ITER / KS}u` : `${ITER}u`}; it++) {
     let j = it * 32u + lane; // this lane's chunk of every row
     ${[0, 1, 2, 3, 4, 5, 6, 7].map((i) => `var x${i} = xin[j * 8u + ${i}u];`).join(" ")}
     ${norm
@@ -925,8 +973,8 @@ fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_index) 
       : ""}
     ${body}
   }
-  ${norm ? `let inv = 1.0 / sqrt(subgroupAdd(ss) / f32(${K}u) + ${f32(eps)});` : "let inv = 1.0;"}
-  ${finish}
+  ${KS > 1 ? finishSplit : `${norm ? `let inv = 1.0 / sqrt(subgroupAdd(ss) / f32(${K}u) + ${f32(eps)});` : "let inv = 1.0;"}
+  ${finish}`}
 }`;
 };
 
