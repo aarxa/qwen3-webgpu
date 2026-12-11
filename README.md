@@ -9,7 +9,8 @@ kept by the browser after the first visit.
 An LLM inference engine written from scratch in WebGPU. It runs
 [Qwen3-0.6B](https://huggingface.co/Qwen/Qwen3-0.6B) on the GPU from inside a browser tab, at
 **318 tokens/s with 8-bit weights on an Apple M4 Pro**, and 345 on an NVIDIA RTX 3070 Ti Laptop
-GPU.
+GPU. On the same Mac, in one page and on one test, it decodes 2.3× as fast as
+[WebLLM](https://github.com/mlc-ai/web-llm) at 16 bits and 3.6× at 4 bits ([below](#next-to-webllm)).
 
 Every piece is hand-written: the safetensors parser, the 33 compute shaders, the BPE tokenizer, the
 8- and 4-bit quantizer and the sampler. There are no ML libraries and no runtime: about 3,300 lines
@@ -41,14 +42,6 @@ in 110 ms at 8 bits, against 695 ms one position at a time. The step-by-step spe
 full write-up, with per-kernel timings, the kernel tuning sweep, the prompt kernel and what limits
 speed now, is in [RESULTS.md](RESULTS.md).
 
-**Next to WebLLM.** On the same machine, with the prompt "Write a short story about a lighthouse
-keeper.", [WebLLM's chat app](https://chat.webllm.ai/) running `Qwen3-0.6B-q4f16_1-MLC` reported
-105–111 tokens/s decode over four runs. This engine's explainer page, 4-bit weights, reported
-338–353. That is each app's own readout, not a controlled benchmark: the clocks and answer lengths
-differ, and so do the 4-bit formats (WebLLM's model, output table included, is 335 MB against
-413 MB here). WebLLM wasn't profiled, so this doesn't say where the difference comes from. The
-runs are in `results/raw/webllm-comparison.json`.
-
 | Each rung adds one idea (8-bit) | Tokens/s |
 | --- | --- |
 | One thread per output row; CPU waits for each token | 120 |
@@ -61,6 +54,28 @@ runs are in `results/raw/webllm-comparison.json`.
 
 The last rung on its own, alternated with the one before it in one page: +8% at 8 bits, +9% at 4,
 +4% at 16 ([RESULTS.md](RESULTS.md#attention-in-one-job)).
+
+### Next to WebLLM
+
+[`web/compare.html`](web/compare.html) runs this engine and WebLLM 0.2.89 in one page on the same
+Mac: the same 19-token prompt, greedy decoding, 128 new tokens with the end-of-answer token
+ignored, and one timer for both. Runs alternate between the two engines; medians of 7.
+
+| Weights | This engine | WebLLM | |
+| --- | --- | --- | --- |
+| 16-bit (both read 1,192 MB per token) | **198** tokens/s | 88 (`q0f16`) | 2.3× |
+| 4-bit (413 MB per token here, 335 MB in WebLLM) | **401** tokens/s | 113 (`q4f16_1`) | 3.6× |
+
+At 16 bits both engines read the same bytes per token, so the gap isn't the weight format: this
+engine streams weights at 236 GB/s, WebLLM at 104. A trace of WebGPU calls finds 476 GPU jobs per
+token in WebLLM against 147 here, and a wait for the GPU after every token where this engine
+queues 12 ahead. Forcing this engine to wait for every token costs it about 0.5 ms per token;
+giving each job its own compute pass, as WebLLM does, costs it nothing. The rest is GPU time:
+WebLLM's GPU is still working 7–10 ms after the page sends a token's last job. WebLLM's kernels weren't
+timed one by one, so which of them take the time is open. WebLLM does reach the first token sooner
+on this short prompt (23–32 ms against 31–51 ms). Details are in
+[RESULTS.md, section 9](RESULTS.md#9-next-to-webllm); the runs and traces are in
+`results/raw/webllm-compare.json`.
 
 ## Run it
 
@@ -146,7 +161,7 @@ the page with `?models=<that url>`.
 | What | Against | Result |
 | --- | --- | --- |
 | NumPy reference: every layer, final scores, greedy decoding of 4 prompts | Hugging Face transformers | 36 / 36 checks |
-| GPU engine: 28 layers + scores + greedy tokens, 11 kernel setups × 4 prompts; a 600-token prompt, batched against one position at a time; generation modes; the subgroup kernel at every setting the model uses, and the one-job attention at both cache formats | Hugging Face (16-bit), NumPy with the same rounded weights (8/4-bit) and the same rounded KV cache (16-bit cache), the CPU | 158 / 158 per format, on an M4 Pro and an RTX 3070 Ti |
+| GPU engine: 28 layers + scores + greedy tokens, 11 kernel setups × 4 prompts; a 600-token prompt, batched against one position at a time; generation modes; the subgroup kernel at every setting the model uses, and the one-job attention at both cache formats | Hugging Face (16-bit), NumPy with the same rounded weights (8/4-bit) and the same rounded KV cache (16-bit cache), the CPU | 158 / 158 per format on an M4 Pro, and at 8 and 4 bits on an RTX 3070 Ti |
 | JS tokenizer: 583 texts, decoding, streaming, chat template | Hugging Face tokenizers / transformers | 5,429 / 5,429 |
 
 Layers must match to a relative error below 10⁻³, and greedy decoding must choose the same token at
@@ -162,6 +177,7 @@ web/engine/        the engine: gpu.js, weights.js, kernels.js (all WGSL), model.
                    stream.js, measure.js, stats.js
 cuda/              the decode kernel ported to CUDA, with a benchmark, run on a Tesla T4
 web/               index.html + app.js + charts.js (explainer), test, bench and tune pages,
+                   compare.html (this engine and WebLLM on one test, ?trace to count WebGPU calls),
                    gpucheck.html (features, limits and ?peak arithmetic throughput)
 ref/               NumPy reference model and quantizer
 checks/, run       checks for the reference model:  ./run 08

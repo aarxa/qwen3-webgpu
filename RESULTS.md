@@ -2,8 +2,8 @@
 
 All numbers come from an Apple M4 Pro (16-core GPU, 273 GB/s peak memory bandwidth) in
 Chrome 156, recorded with `web/bench.html` and `web/tune.html`, except section 8, which runs the
-decode kernel's CUDA port on a Tesla T4. The raw runs are in `results/raw/`, merged into
-`results/reference.json` by `tools/make_reference.py`.
+decode kernel's CUDA port on a Tesla T4, and section 9, recorded with `web/compare.html`. The raw
+runs are in `results/raw/`, merged into `results/reference.json` by `tools/make_reference.py`.
 
 **Method.**
 
@@ -51,11 +51,8 @@ proportionally less time starting up and winding down (section 4).
 A 256-token prompt is read in 110–115 ms in every format, 5–9× faster than one position at a time
 (section 6).
 
-For reference, WebLLM's chat app (`Qwen3-0.6B-q4f16_1-MLC`) reported 105–111 tokens/s decode on
-the same machine for the prompt "Write a short story about a lighthouse keeper.", against 338–353
-for this engine's explainer page at 4 bits. Each number is that app's own readout, so this is not a
-controlled comparison: the clocks and answer lengths differ, WebLLM's 4-bit model is smaller (335 MB,
-with a 4-bit output table, against 413 MB), and WebLLM wasn't profiled. The runs are in `results/raw/webllm-comparison.json`.
+On the same Mac and the same test, this engine decodes 2.3× as fast as WebLLM at 16 bits and 3.6×
+at 4 bits (section 9).
 
 ## 2. One speed-up at a time
 
@@ -354,3 +351,70 @@ that GPU's peak.
 - **Fixed cost.** The four per-layer times fit a straight line: about 4–4.6 µs per call, plus
   262–264 GB/s, close to the output table's rate. So the small matrices' shortfall is mostly a
   fixed cost per call, about 0.5 ms of a token's 2.9 ms.
+
+## 9. Next to WebLLM
+
+`web/compare.html` runs this engine and WebLLM 0.2.89 in one page, on the same GPU and in the same
+browser. Both get the same prompt text, 19 tokens in chat form with thinking off; WebLLM takes it
+through its plain completions API, since its chat API adds a system prompt. Both decode greedily,
+ignore the end-of-answer token and make 128 new tokens. One timer serves both: the page notes when
+each new token arrives, and tokens/s is (tokens − 1) ÷ (last arrival − first arrival). After a
+warm-up of each engine, runs alternate between the two; the tables give medians of 7. WebLLM's own
+readout lands within 1% of this timer. This engine runs its fastest settings with the 16-bit cache,
+as the demo does, so its numbers sit a little above the ladder's (section 2, 32-bit cache). WebLLM offers Qwen3-0.6B at 16 and 4 bits but not 8, so
+there are two pairs.
+
+| Weights | Read per token | Tokens/s | Range | Weight bandwidth | First token |
+| --- | --- | ---: | --- | ---: | --- |
+| This engine, 16-bit (bfloat16) | 1,192 MB | **198** | 194–201 | 236 GB/s | 49–51 ms |
+| WebLLM, `q0f16` | 1,192 MB | 88 | 84–89 | 104 GB/s | 26–27 ms |
+| This engine, 4-bit (8-bit output table) | 413 MB | **401** | 396–408 | 166 GB/s | 31–45 ms |
+| WebLLM, `q4f16_1` | 335 MB | 113 | 111–117 | 38 GB/s | 23–32 ms |
+
+That is 2.3× at 16 bits and 3.6× at 4 bits. An earlier run, before the one-job attention
+(section 3) and with the engine's 202 dispatches per token, gave 2.1× and 3.2×. At 16 bits the two
+engines read the same bytes per token, so the format isn't the difference. WebLLM's 4-bit model is
+the smaller of the two, which would favour it. WebLLM does reach the first token sooner on this
+short prompt; longer prompts weren't compared.
+
+The answers are a check that both ran the model properly. This engine's 16-bit answer matches
+Hugging Face's greedy answer word for word ("GPU — Power of the cloud, Speed in the data."). WebLLM's
+16-bit answer parts after "GPU —" ("GPU — power, in code, it shines."), which fits a model run in
+float16 rather than bfloat16.
+
+**Where WebLLM's time goes.** `compare.html?trace` wraps the WebGPU calls and counts them over one
+run of each engine. Wrapping costs a little, so these runs aren't used for speed.
+
+| Per token | This engine | WebLLM |
+| --- | ---: | ---: |
+| GPU jobs (dispatches) | 147 | 476 |
+| Compute passes | 0.27 (one per 4 tokens) | 476 (one per job) |
+| Submissions | 0.27 | 8 |
+| `writeBuffer` uploads | 0.05 | 491 |
+| Waits for the GPU | 0.26 (12 tokens queued ahead) | 1 |
+| Bytes read back | 4 | 4 |
+
+Both pick the next token on the GPU and read back only its id. Against reading the weights at the
+M4 Pro's full 273 GB/s, a WebLLM token takes 7.1 ms longer at 16 bits and 7.6 ms longer at 4 bits;
+a token here takes 0.7 and 1.0 ms longer. Two of WebLLM's differences can be tried on this engine
+by forcing it into the same shape (traced runs, ms per token at 4 / 16 bits):
+
+| This engine | ms per token |
+| --- | --- |
+| As it is | 2.50 / 5.13 |
+| One compute pass per GPU job, as WebLLM | 2.43 / 5.16 |
+| Waiting for every token before sending the next, as WebLLM | 3.04 / 5.65 |
+
+- **Compute passes cost nothing measurable.** 146 extra passes per token change nothing.
+- **Waiting for every token costs about 0.5 ms** (0.54 at 4 bits, 0.52 at 16). That explains
+  about half a millisecond of WebLLM's 7.
+- **The rest is GPU time.** Between two of WebLLM's tokens, the page takes 1.4 ms (4-bit) and
+  1.5 ms (16-bit) to send the next token's 8 submissions, and the GPU then keeps working another
+  7.3 and 9.9 ms. Reading 3.5× fewer bytes at 4 bits saves only 2.6 ms of that, about what full
+  bandwidth would save (3.1 ms), so most of the GPU time is something other than reading weights.
+  Candidates are a fixed cost on each of its 476 jobs (section 8 measures about 4 µs a call for
+  this engine's kernel on a T4) and kernels that use the bandwidth less well. WebLLM's kernels
+  weren't timed one by one, so this stays open.
+
+Limits: one Mac, one browser, one WebLLM version and a short context (19 + 128 positions). The raw
+runs and traces are in `results/raw/webllm-compare.json`.
