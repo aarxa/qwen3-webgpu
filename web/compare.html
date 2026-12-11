@@ -1,0 +1,16 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>This engine and WebLLM, same test</title>
+<style>
+  body { font: 13px/1.5 ui-monospace, Menlo, monospace; margin: 24px; background: #fff; color: #000; }
+</style>
+<h1>This engine and WebLLM, same test</h1>
+<p>Both engines run in this one page, on the same GPU, with the same prompt ("Write a haiku about GPUs.",
+thinking off, 19 tokens), greedy decoding, the end-of-answer token ignored, and the same timer: tokens/s is
+(new tokens − 1) ÷ (time from the first new token to the last), measured here in the page for both.
+Runs alternate between the two engines after a warm-up of each, and the median is reported.</p>
+<p>Options: <code>?format=q4</code> (this engine's 4-bit against WebLLM's <code>q4f16_1</code>) or <code>?format=bf16</code>
+(16-bit against WebLLM's <code>q0f16</code>); <code>?runs=5</code>; <code>?tokens=128</code>; <code>?webllm=&lt;model id&gt;</code>.
+Keep this tab in front while it runs.</p>
+<pre id="log"></pre>
+<script type="module" src="compare.js"></script>

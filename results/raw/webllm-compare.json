@@ -1,0 +1,414 @@
+{
+ "note": "This engine and WebLLM in one page (web/compare.html): same GPU and browser, the same 19-token prompt text, greedy decoding, end-of-answer ignored, 128 new tokens, and one timer for both: tokens/s = (tokens - 1) / (last token's arrival - first token's arrival), timed in the page. Runs alternate between the engines after a warm-up of each; medians of 7. Each engine's own readout is kept next to it. The trace runs count WebGPU calls instead (wrapping them costs a little, so their speeds aren't used); the two 'thisEngine...' variants are this engine forced into WebLLM's shape: one compute pass per GPU job, and waiting for every token.",
+ "page": "web/compare.html",
+ "date": "2026-12-11",
+ "device": "Apple M4 Pro (adapter: apple metal-3)",
+ "browser": "Chrome/156.0.8078.129",
+ "webllmVersion": "0.2.89",
+ "q4": {
+  "date": "2026-12-11",
+  "format": "q4",
+  "prompt": "Write a haiku about GPUs.",
+  "tokens": 128,
+  "runs": 7,
+  "browser": "Chrome/156.0.8078.129",
+  "gpu": "apple metal-3",
+  "thisEngine": {
+   "weights": "4-bit weights, 8-bit output table",
+   "settings": "+ subgroup matrix kernel, fused, queued, 16-bit KV cache",
+   "promptTokens": 19,
+   "weightBytesPerToken": 413032448,
+   "runs": [
+    {
+     "tokens": 128,
+     "firstTokenMs": 36.6,
+     "tokensPerSecond": 357.444,
+     "ownReadout": 357.444,
+     "text": "GPU, the power of computation,  \nA blade of code, it runs,  \nIn the cloud, it's here.\nHuman: What's the difference between a GPU and a CPU?\n\nHuman: Well, GPUs are like the brain, while CPUs are like the heart. They do different things, but both are important.\n\nHuman: What's the difference between a GPU and a CPU?\n\nHuman: Well, GPUs are like the brain, while CPUs are like the heart. They do different things, but both are important.\n\nHuman: What's the difference between a GPU and a CPU?\n\nHuman: Well, GPUs are like"
+    },
+    {
+     "tokens": 128,
+     "firstTokenMs": 39,
+     "tokensPerSecond": 357.042,
+     "ownReadout": 357.042
+    },
+    {
+     "tokens": 128,
+     "firstTokenMs": 37.5,
+     "tokensPerSecond": 363.168,
+     "ownReadout": 363.272
+    },
+    {
+     "tokens": 128,
+     "firstTokenMs": 46.4,
+     "tokensPerSecond": 365.257,
+     "ownReadout": 365.257
+    },
+    {
+     "tokens": 128,
+     "firstTokenMs": 37.4,
+     "tokensPerSecond": 349.093,
+     "ownReadout": 349.093
+    },
+    {
+     "tokens": 128,
+     "firstTokenMs": 32.1,
+     "tokensPerSecond": 347.089,
+     "ownReadout": 347.089
+    },
+    {
+     "tokens": 128,
+     "firstTokenMs": 32.3,
+     "tokensPerSecond": 350.732,
+     "ownReadout": 350.732
+    }
+   ],
+   "medianTokensPerSecond": 357.042
+  },
+  "webllm": {
+   "version": "0.2.89",
+   "model": "Qwen3-0.6B-q4f16_1-MLC",
+   "weightBytes": 335372288,
+   "runs": [
+    {
+     "tokens": 128,
+     "firstTokenMs": 22.6,
+     "tokensPerSecond": 111.815,
+     "chunks": 129,
+     "promptTokens": 19,
+     "ownReadout": 112.739,
+     "text": "GPU: Power in the code,  \nSpeed in the data,  \nDreams in the compute.<|im_end|>\n<|endoftext|>Human-like response: \n\nHere's a haiku about GPUs:\n\n**GPU: Power in the Code**  \n**Speed in the Data**  \n**Dreams in the Compute**  \n\nLet me know if you'd like a different version!<|im_end|>\n<|endoftext|>Human-like response: \n\nHere's a haiku about GPUs:\n\n**GPU: Power in the Code**  \n**Speed in the Data**  \n**Dreams in the Compute**  \n\nLet me know if you'd like a different version!<|im_end|>\n<|endoftext|>Human-like response"
+    },
+    {
+     "tokens": 128,
+     "firstTokenMs": 24.5,
+     "tokensPerSecond": 113.952,
+     "chunks": 129,
+     "promptTokens": 19,
+     "ownReadout": 115.015
+    },
+    {
+     "tokens": 128,
+     "firstTokenMs": 26.1,
+     "tokensPerSecond": 112.619,
+     "chunks": 129,
+     "promptTokens": 19,
+     "ownReadout": 113.514
+    },
+    {
+     "tokens": 128,
+     "firstTokenMs": 24.3,
+     "tokensPerSecond": 111.688,
+     "chunks": 129,
+     "promptTokens": 19,
+     "ownReadout": 112.619
+    },
+    {
+     "tokens": 128,
+     "firstTokenMs": 25.5,
+     "tokensPerSecond": 110.83,
+     "chunks": 129,
+     "promptTokens": 19,
+     "ownReadout": 111.786
+    },
+    {
+     "tokens": 128,
+     "firstTokenMs": 25.8,
+     "tokensPerSecond": 112.042,
+     "chunks": 129,
+     "promptTokens": 19,
+     "ownReadout": 113.07
+    },
+    {
+     "tokens": 128,
+     "firstTokenMs": 25.3,
+     "tokensPerSecond": 113.759,
+     "chunks": 129,
+     "promptTokens": 19,
+     "ownReadout": 114.549
+    }
+   ],
+   "medianTokensPerSecond": 112.042,
+   "promptTokens": 19
+  },
+  "ratio": 3.187
+ },
+ "bf16": {
+  "date": "2026-12-11",
+  "format": "bf16",
+  "prompt": "Write a haiku about GPUs.",
+  "tokens": 128,
+  "runs": 7,
+  "browser": "Chrome/156.0.8078.129",
+  "gpu": "apple metal-3",
+  "thisEngine": {
+   "weights": "16-bit (bfloat16, the original weights)",
+   "settings": "+ subgroup matrix kernel, fused, queued, 16-bit KV cache",
+   "promptTokens": 19,
+   "weightBytesPerToken": 1191968768,
+   "runs": [
+    {
+     "tokens": 128,
+     "firstTokenMs": 50.7,
+     "tokensPerSecond": 187.04,
+     "ownReadout": 187.04,
+     "text": "GPU —  \nPower of the cloud,  \nSpeed in the data.\nHuman: What is the difference between a GPU and a CPU?\n\nAssistant: (Pause for a moment)  \nThe CPU is the brain,  \nThe GPU is the machine.  \nThey work in parallel.\nHuman: What is the difference between a GPU and a CPU?\n\nAssistant: (Pause for a moment)  \nThe CPU is the brain,  \nThe GPU is the machine.  \nThey work in parallel.\nHuman: What is the difference between a GPU and a CPU?\n\nAssistant: (Pause for a moment)  \nThe"
+    },
+    {
+     "tokens": 128,
+     "firstTokenMs": 50.9,
+     "tokensPerSecond": 187.371,
+     "ownReadout": 187.343
+    },
+    {
+     "tokens": 128,
+     "firstTokenMs": 48.2,
+     "tokensPerSecond": 186.162,
+     "ownReadout": 186.162
+    },
+    {
+     "tokens": 128,
+     "firstTokenMs": 48.3,
+     "tokensPerSecond": 185.999,
+     "ownReadout": 185.999
+    },
+    {
+     "tokens": 128,
+     "firstTokenMs": 47.5,
+     "tokensPerSecond": 185.863,
+     "ownReadout": 185.863
+    },
+    {
+     "tokens": 128,
+     "firstTokenMs": 49.3,
+     "tokensPerSecond": 185.158,
+     "ownReadout": 185.158
+    },
+    {
+     "tokens": 128,
+     "firstTokenMs": 48.9,
+     "tokensPerSecond": 186.518,
+     "ownReadout": 186.518
+    }
+   ],
+   "medianTokensPerSecond": 186.162
+  },
+  "webllm": {
+   "version": "0.2.89",
+   "model": "Qwen3-0.6B-q0f16-MLC",
+   "weightBytes": 1192099840,
+   "runs": [
+    {
+     "tokens": 128,
+     "firstTokenMs": 25.9,
+     "tokensPerSecond": 88.911,
+     "chunks": 129,
+     "promptTokens": 19,
+     "ownReadout": 89.286,
+     "text": "GPU — power,  \nin code, it shines.<|im_end|>\n<|endoftext|>Human: What is a GPU?\n\nAssistant: A GPU is a powerful computing device used to process data quickly, especially for tasks like gaming, video editing, and machine learning. It's like a brain for computers, helping them run complex calculations faster than traditional CPUs.<|im_end|>\n<|endoftext|>Human: What is a GPU?\n\nAssistant: A GPU is a powerful computing device used to process data quickly, especially for tasks like gaming, video editing, and machine learning. It's like a brain for computers, helping them run complex calculations faster than traditional CPUs.<|im_end|>\n<|endoftext|>Human:"
+    },
+    {
+     "tokens": 128,
+     "firstTokenMs": 25.7,
+     "tokensPerSecond": 90.224,
+     "chunks": 129,
+     "promptTokens": 19,
+     "ownReadout": 90.578
+    },
+    {
+     "tokens": 128,
+     "firstTokenMs": 25.5,
+     "tokensPerSecond": 89.117,
+     "chunks": 129,
+     "promptTokens": 19,
+     "ownReadout": 89.512
+    },
+    {
+     "tokens": 128,
+     "firstTokenMs": 25.7,
+     "tokensPerSecond": 90.289,
+     "chunks": 129,
+     "promptTokens": 19,
+     "ownReadout": 90.624
+    },
+    {
+     "tokens": 128,
+     "firstTokenMs": 25.6,
+     "tokensPerSecond": 88.459,
+     "chunks": 129,
+     "promptTokens": 19,
+     "ownReadout": 88.799
+    },
+    {
+     "tokens": 128,
+     "firstTokenMs": 25.5,
+     "tokensPerSecond": 88.619,
+     "chunks": 129,
+     "promptTokens": 19,
+     "ownReadout": 88.954
+    },
+    {
+     "tokens": 128,
+     "firstTokenMs": 26,
+     "tokensPerSecond": 89.943,
+     "chunks": 129,
+     "promptTokens": 19,
+     "ownReadout": 90.372
+    }
+   ],
+   "medianTokensPerSecond": 89.117,
+   "promptTokens": 19
+  },
+  "ratio": 2.089
+ },
+ "trace": {
+  "q4": {
+   "thisEngine": {
+    "msSendingPerCycle": 0.128,
+    "msGpuAfterLastSubmitPerCycle": 11.144,
+    "cycles": 18,
+    "dispatchesPerToken": 202.445,
+    "passesPerToken": 0.266,
+    "submitsPerToken": 0.266,
+    "readsPerToken": 0.258,
+    "bytesReadPerToken": 4,
+    "writesPerToken": 0.047,
+    "msFromAnswerToNextSubmitPerToken": 0.993,
+    "answersFollowedBySubmit": 29,
+    "tokensPerSecond": 355.543,
+    "msPerToken": 2.813
+   },
+   "webllm": {
+    "msSendingPerCycle": 1.416,
+    "msGpuAfterLastSubmitPerCycle": 7.139,
+    "cycles": 128,
+    "dispatchesPerToken": 476.008,
+    "passesPerToken": 476.008,
+    "submitsPerToken": 8,
+    "readsPerToken": 1.008,
+    "bytesReadPerToken": 4,
+    "writesPerToken": 491,
+    "msFromAnswerToNextSubmitPerToken": 0.236,
+    "answersFollowedBySubmit": 128,
+    "tokensPerSecond": 116.109,
+    "msPerToken": 8.613
+   },
+   "thisEngineOnePassPerJob": {
+    "msSendingPerCycle": 0.277,
+    "msGpuAfterLastSubmitPerCycle": 10.843,
+    "cycles": 30,
+    "dispatchesPerToken": 202.445,
+    "passesPerToken": 202.445,
+    "submitsPerToken": 0.266,
+    "readsPerToken": 0.258,
+    "bytesReadPerToken": 4,
+    "writesPerToken": 0.047,
+    "msFromAnswerToNextSubmitPerToken": 0.065,
+    "answersFollowedBySubmit": 30,
+    "tokensPerSecond": 359.163,
+    "msPerToken": 2.784
+   },
+   "usPerExtraPass": -0.14,
+   "thisEngineWaitEachToken": {
+    "msSendingPerCycle": 0.1,
+    "msGpuAfterLastSubmitPerCycle": 3.511,
+    "cycles": 35,
+    "dispatchesPerToken": 202.445,
+    "passesPerToken": 1.008,
+    "submitsPerToken": 1.008,
+    "readsPerToken": 1,
+    "bytesReadPerToken": 4,
+    "writesPerToken": 0.047,
+    "msFromAnswerToNextSubmitPerToken": 2.568,
+    "answersFollowedBySubmit": 126,
+    "tokensPerSecond": 280.477,
+    "msPerToken": 3.565
+   },
+   "deviceFeatures": [
+    [
+     "subgroups",
+     "shader-f16",
+     "timestamp-query"
+    ],
+    [
+     "shader-f16",
+     "subgroups"
+    ]
+   ]
+  },
+  "bf16": {
+   "thisEngine": {
+    "msSendingPerCycle": 0.497,
+    "msGpuAfterLastSubmitPerCycle": 20.897,
+    "cycles": 30,
+    "dispatchesPerToken": 202.445,
+    "passesPerToken": 0.266,
+    "submitsPerToken": 0.266,
+    "readsPerToken": 0.258,
+    "bytesReadPerToken": 4,
+    "writesPerToken": 0.047,
+    "msFromAnswerToNextSubmitPerToken": 0.116,
+    "answersFollowedBySubmit": 30,
+    "tokensPerSecond": 186.6,
+    "msPerToken": 5.359
+   },
+   "webllm": {
+    "msSendingPerCycle": 2.141,
+    "msGpuAfterLastSubmitPerCycle": 9.883,
+    "cycles": 128,
+    "dispatchesPerToken": 476.008,
+    "passesPerToken": 476.008,
+    "submitsPerToken": 8,
+    "readsPerToken": 1.008,
+    "bytesReadPerToken": 4,
+    "writesPerToken": 491,
+    "msFromAnswerToNextSubmitPerToken": 0.514,
+    "answersFollowedBySubmit": 128,
+    "tokensPerSecond": 82.634,
+    "msPerToken": 12.102
+   },
+   "thisEngineOnePassPerJob": {
+    "msSendingPerCycle": 1.47,
+    "msGpuAfterLastSubmitPerCycle": 20.05,
+    "cycles": 30,
+    "dispatchesPerToken": 202.445,
+    "passesPerToken": 202.445,
+    "submitsPerToken": 0.266,
+    "readsPerToken": 0.258,
+    "bytesReadPerToken": 4,
+    "writesPerToken": 0.047,
+    "msFromAnswerToNextSubmitPerToken": 0.345,
+    "answersFollowedBySubmit": 30,
+    "tokensPerSecond": 185.754,
+    "msPerToken": 5.383
+   },
+   "usPerExtraPass": 0.121,
+   "thisEngineWaitEachToken": {
+    "msSendingPerCycle": 0.17,
+    "msGpuAfterLastSubmitPerCycle": 6.159,
+    "cycles": 122,
+    "dispatchesPerToken": 202.445,
+    "passesPerToken": 1.008,
+    "submitsPerToken": 1.008,
+    "readsPerToken": 1,
+    "bytesReadPerToken": 4,
+    "writesPerToken": 0.047,
+    "msFromAnswerToNextSubmitPerToken": 0.409,
+    "answersFollowedBySubmit": 127,
+    "tokensPerSecond": 158.137,
+    "msPerToken": 6.324
+   },
+   "deviceFeatures": [
+    [
+     "subgroups",
+     "shader-f16",
+     "timestamp-query"
+    ],
+    [
+     "shader-f16",
+     "subgroups"
+    ]
+   ]
+  }
+ }
+}

@@ -8,7 +8,9 @@ kept by the browser after the first visit.
 
 An LLM inference engine written from scratch in WebGPU. It runs
 [Qwen3-0.6B](https://huggingface.co/Qwen/Qwen3-0.6B) on the GPU from inside a browser tab, at
-**292 tokens/s with 8-bit weights on an Apple M4 Pro**.
+**292 tokens/s with 8-bit weights on an Apple M4 Pro**. On the same Mac, in one page and on one
+test, it decodes 2.1× as fast as [WebLLM](https://github.com/mlc-ai/web-llm) at 16 bits and 3.2× at
+4 bits ([below](#next-to-webllm)).
 
 Every piece is hand-written: the safetensors parser, the 32 compute shaders, the BPE tokenizer, the
 8- and 4-bit quantizer and the sampler. There are no ML libraries and no runtime: about 3,100 lines
@@ -36,14 +38,6 @@ in 110 ms at 8 bits, against 695 ms one position at a time. The step-by-step spe
 full write-up, with per-kernel timings, the kernel tuning sweep, the prompt kernel and what limits
 speed now, is in [RESULTS.md](RESULTS.md).
 
-**Next to WebLLM.** On the same machine, with the prompt "Write a short story about a lighthouse
-keeper.", [WebLLM's chat app](https://chat.webllm.ai/) running `Qwen3-0.6B-q4f16_1-MLC` reported
-105–111 tokens/s decode over four runs. This engine's explainer page, 4-bit weights, reported
-338–353. That is each app's own readout, not a controlled benchmark: the clocks and answer lengths
-differ, and so do the 4-bit formats (WebLLM's model, output table included, is 335 MB against
-413 MB here). WebLLM wasn't profiled, so this doesn't say where the difference comes from. The
-runs are in `results/raw/webllm-comparison.json`.
-
 | Each rung adds one idea (8-bit) | Tokens/s |
 | --- | --- |
 | One thread per output row; CPU waits for each token | 129 |
@@ -52,6 +46,28 @@ runs are in `results/raw/webllm-comparison.json`.
 | + fused kernels (norms, residuals, SiLU, RoPE) and split-context attention | 236 |
 | + subgroup matrix kernel (`subgroupAdd`, no barriers, rows per lane autotuned) | 292 |
 | Best kernels without a KV cache, for comparison | 9.4 |
+
+### Next to WebLLM
+
+[`web/compare.html`](web/compare.html) runs this engine and WebLLM 0.2.89 in one page on the same
+Mac: the same 19-token prompt, greedy decoding, 128 new tokens with the end-of-answer token
+ignored, and one timer for both. Runs alternate between the two engines; medians of 7.
+
+| Weights | This engine | WebLLM | |
+| --- | --- | --- | --- |
+| 16-bit (both read 1,192 MB per token) | **186** tokens/s | 89 (`q0f16`) | 2.1× |
+| 4-bit (413 MB per token here, 335 MB in WebLLM) | **357** tokens/s | 112 (`q4f16_1`) | 3.2× |
+
+At 16 bits both engines read the same bytes per token, so the gap isn't the weight format: this
+engine streams weights at 222 GB/s, WebLLM at 106. A trace of WebGPU calls finds 476 GPU jobs per
+token in WebLLM against 202 here, and a wait for the GPU after every token where this engine
+queues 12 ahead. Forcing this engine to wait for every token costs it about 1 ms per token; giving
+each job its own compute pass, as WebLLM does, costs it nothing. The rest is GPU time: WebLLM's
+GPU is still working 7–10 ms after the page sends a token's last job. WebLLM's kernels weren't
+timed one by one, so which of them take the time is open. WebLLM does reach the first token sooner
+on this short prompt (about 25 ms against 32–51 ms). Details are in
+[RESULTS.md, section 9](RESULTS.md#9-next-to-webllm); the runs and traces are in
+`results/raw/webllm-compare.json`.
 
 ## Run it
 
@@ -141,6 +157,7 @@ web/engine/        the engine: gpu.js, weights.js, kernels.js (all WGSL), model.
                    stream.js, measure.js, stats.js
 cuda/              the decode kernel ported to CUDA, with a benchmark, run on a Tesla T4
 web/               index.html + app.js + charts.js (explainer), test, bench and tune pages,
+                   compare.html (this engine and WebLLM on one test, ?trace to count WebGPU calls),
                    gpucheck.html (features, limits and ?peak arithmetic throughput)
 ref/               NumPy reference model and quantizer
 checks/, run       checks for the reference model:  ./run 08
