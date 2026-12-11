@@ -1,6 +1,6 @@
 # Qwen3 in a browser tab, from scratch
 
-[![A language model, in this tab: tokens per second rising from 129 to 292 as each optimization is added](web/og.png)](https://aarxa.github.io/qwen3-webgpu/)
+[![A language model, in this tab: tokens per second rising from 120 to 318 as each optimization is added](web/og.png)](https://aarxa.github.io/qwen3-webgpu/)
 
 **Try it: <https://aarxa.github.io/qwen3-webgpu/>.** It needs a browser with WebGPU, such as a
 recent Chrome or Edge on a desktop. The 8-bit weights are a 633 MB download from Hugging Face,
@@ -8,10 +8,10 @@ kept by the browser after the first visit.
 
 An LLM inference engine written from scratch in WebGPU. It runs
 [Qwen3-0.6B](https://huggingface.co/Qwen/Qwen3-0.6B) on the GPU from inside a browser tab, at
-**292 tokens/s with 8-bit weights on an Apple M4 Pro**.
+**318 tokens/s with 8-bit weights on an Apple M4 Pro**.
 
-Every piece is hand-written: the safetensors parser, the 32 compute shaders, the BPE tokenizer, the
-8- and 4-bit quantizer and the sampler. There are no ML libraries and no runtime: about 3,100 lines
+Every piece is hand-written: the safetensors parser, the 33 compute shaders, the BPE tokenizer, the
+8- and 4-bit quantizer and the sampler. There are no ML libraries and no runtime: about 3,300 lines
 of JavaScript and WGSL in `web/engine/`. A NumPy reference model came first. It is checked
 against Hugging Face transformers, and the GPU engine is checked against both at every layer.
 
@@ -26,9 +26,9 @@ Apple M4 Pro (273 GB/s memory bandwidth), Chrome 156. Each run decodes 128 new t
 
 | Weights | Read per token | Tokens/s | Weight bandwidth | Same top token as 16-bit |
 | --- | --- | --- | --- | --- |
-| 16-bit (original) | 1.19 GB | **187** | 223 GB/s (82% of peak) | 100% |
-| 8-bit | 633 MB | **292** | 185 GB/s (68%) | 97.5% |
-| 4-bit (8-bit output table) | 413 MB | **360** | 149 GB/s (54%) | 82.4% |
+| 16-bit (original) | 1.19 GB | **194** | 231 GB/s (85% of peak) | 100% |
+| 8-bit | 633 MB | **318** | 201 GB/s (74%) | 97.5% |
+| 4-bit (8-bit output table) | 413 MB | **386** | 159 GB/s (58%) | 82.4% |
 
 Decoding one token means reading every weight once, so speed is set by memory bandwidth.
 "Weight bandwidth" is bytes read per token × tokens/s. A 256-token prompt reaches its first token
@@ -46,12 +46,16 @@ runs are in `results/raw/webllm-comparison.json`.
 
 | Each rung adds one idea (8-bit) | Tokens/s |
 | --- | --- |
-| One thread per output row; CPU waits for each token | 129 |
-| + keep the decode loop on the GPU, 12 tokens queued ahead | 153 |
-| + workgroup matrix kernel (shared-memory input, tree reduction) | 182 |
-| + fused kernels (norms, residuals, SiLU, RoPE) and split-context attention | 236 |
-| + subgroup matrix kernel (`subgroupAdd`, no barriers, rows per lane autotuned) | 292 |
-| Best kernels without a KV cache, for comparison | 9.4 |
+| One thread per output row; CPU waits for each token | 120 |
+| + keep the decode loop on the GPU, 12 tokens queued ahead | 151 |
+| + workgroup matrix kernel (shared-memory input, tree reduction) | 183 |
+| + fused kernels (norms, residuals, SiLU, RoPE) and split-context attention | 241 |
+| + subgroup matrix kernel (`subgroupAdd`, no barriers, rows per lane autotuned) | 294 |
+| + attention in one job while the conversation is short (3 dispatches per layer → 1) | 318 |
+| Best kernels without a KV cache, for comparison | 11.5 |
+
+The last rung on its own, alternated with the one before it in one page: +8% at 8 bits, +9% at 4,
++4% at 16 ([RESULTS.md](RESULTS.md#attention-in-one-job)).
 
 ## Run it
 
@@ -77,7 +81,8 @@ Other pages:
 
 - `web/test.html?format=q8`: every layer, the scores and the greedy tokens, for every kernel setup,
   checked against the answer keys (`bf16`, `q8`, `q4`).
-- `web/bench.html?format=q8`: the speed-up ladder and per-kernel profiles.
+- `web/bench.html?format=q8`: the speed-up ladder and per-kernel profiles. Add `&ab` to alternate
+  the last two rungs instead, for a tighter measure of the newest one.
 - `web/tune.html?format=q8`: the rows-per-subgroup sweep for each matrix shape.
 
 These pages also run on the published site, with the weights from Hugging Face, so testing another
@@ -95,19 +100,25 @@ the page with `?models=<that url>`.
   into one matrix and gate and up into another, so one kernel reads each. The download is split in
   two with `ReadableStream.tee()`: one copy goes to the GPU, the other into the browser's Cache
   Storage, so the next visit loads from disk. An interrupted download is never stored.
-- **One token is a fixed list of about 200 dispatches.** The position counter, the attention
-  dispatch size (via `dispatchWorkgroupsIndirect`) and the chosen token all live on the GPU. The CPU
-  queues 12 tokens ahead and only ever reads back token ids.
-- **Matrix × vector is most of the time** (85–88% at short contexts). There are three kernels, from one thread per row to a
+- **One token is a fixed list of 146 dispatches** (202 past 1,024 positions). The position
+  counter, the attention dispatch size (via `dispatchWorkgroupsIndirect`) and the chosen token all
+  live on the GPU. The CPU queues 12 tokens ahead and only ever reads back token ids.
+- **Matrix × vector is most of the time** (92–96% at short contexts). There are three kernels, from one thread per row to a
   subgroup kernel where 32 lanes own whole rows: input in registers, one `subgroupAdd` per row, no
   shared memory, no barriers. The number of rows per subgroup was tuned per shape: the sweet spot
   is each lane loading about 64 bytes of weights per step, whatever the format.
 - **Fusion.** RMSNorm is folded into the next matrix kernel: the 32 lanes see all of x, so the sum
   of squares is one more `subgroupAdd`. Residual adds, SiLU × up, per-head norm, RoPE and the KV
   cache write are folded in too.
-- **Attention, split along the context.** Each (KV head, 32-position chunk) pair gets its own
-  workgroup: scores, a softmax within the chunk, and a weighted sum of V. A second kernel merges the
-  chunks by rescaling with each chunk's max. This is the flash-decoding idea.
+- **Attention in one job while the conversation is short.** Below 1,024 positions one workgroup per
+  query head does the per-head norm, RoPE, the cache write, the scores, one softmax and the
+  weighted sum of V, so a layer's attention is one dispatch instead of three. A 32-lane subgroup
+  holds a whole head: its norm is one `subgroupAdd`, RoPE's partner half one `subgroupShuffleXor`,
+  and the kernel needs only four barriers. That saves a fixed 0.2–0.26 ms per token.
+- **Attention split along the context, past that.** Each (KV head, 32-position chunk) pair gets its
+  own workgroup: scores, a softmax within the chunk, and a weighted sum of V. A second kernel merges
+  the chunks by rescaling with each chunk's max. This is the flash-decoding idea, and it spreads a
+  long conversation over every core.
 - **A 16-bit KV cache.** Keys and values are stored as float16, two per 32-bit word
   (`pack2x16float`), so attention reads half the bytes: 229 MB per token at 2,000 positions instead
   of 459 MB. At that length an 8-bit token takes 4.33 ms instead of 5.35.
@@ -129,7 +140,7 @@ the page with `?models=<that url>`.
 | What | Against | Result |
 | --- | --- | --- |
 | NumPy reference: every layer, final scores, greedy decoding of 4 prompts | Hugging Face transformers | 36 / 36 checks |
-| GPU engine: 28 layers + scores + greedy tokens, 9 kernel setups × 4 prompts; a 600-token prompt, batched against one position at a time; generation modes; the subgroup kernel at every setting the model uses | Hugging Face (16-bit), NumPy with the same rounded weights (8/4-bit) and the same rounded KV cache (16-bit cache), the CPU | 129 / 129 per format, on an M4 Pro and an RTX 3070 Ti |
+| GPU engine: 28 layers + scores + greedy tokens, 11 kernel setups × 4 prompts; a 600-token prompt, batched against one position at a time; generation modes; the subgroup kernel at every setting the model uses, and the one-job attention at both cache formats | Hugging Face (16-bit), NumPy with the same rounded weights (8/4-bit) and the same rounded KV cache (16-bit cache), the CPU | 158 / 158 per format on an M4 Pro; 129 / 129 on an RTX 3070 Ti, before the one-job attention |
 | JS tokenizer: 583 texts, decoding, streaming, chat template | Hugging Face tokenizers / transformers | 5,429 / 5,429 |
 
 Layers must match to a relative error below 10⁻³, and greedy decoding must choose the same token at
@@ -158,9 +169,9 @@ lessons/           notes that walk through each part of the code
 ## Limits and next steps
 
 - The small per-layer matrices reach 199–234 GB/s against 258 GB/s for the big output table. A
-  few microseconds of start-up and wind-down per dispatch add up over about 200 dispatches; the
-  CUDA port measures about 4 µs a call on a T4. One persistent kernel per layer would recover
-  part of that.
+  few microseconds of start-up and wind-down per dispatch add up over 146 dispatches; the CUDA
+  port measures about 4 µs a call on a T4. One persistent kernel per layer would recover part of
+  that.
 - The prompt's matrix × matrix kernel reaches 2.25 TFLOPS with 4 × 4 register tiles, 37% of the
   6.0 TFLOPS this GPU measures. Bigger tiles, or subgroup matrix operations where the browser
   offers them, would go further.
@@ -171,7 +182,10 @@ lessons/           notes that walk through each part of the code
   them giving wrong answers, the engine falls back to the workgroup kernels. Tested with Chrome on
   an Apple M4 Pro (macOS) and an NVIDIA RTX 3070 Ti Laptop GPU (Windows 11, Direct3D 12), where
   every check passes. The NVIDIA run found two bugs that Apple's GPU had hidden; see
-  [results/nvidia-rtx-3070-ti.md](results/nvidia-rtx-3070-ti.md).
+  [results/nvidia-rtx-3070-ti.md](results/nvidia-rtx-3070-ti.md). The one-job attention came
+  after that run. It is written to avoid both bugs and is checked against the CPU when a model
+  loads (falling back to the split attention if it's wrong), but hasn't had the full checks on
+  NVIDIA yet.
 - Rows per subgroup were tuned on the M4 Pro, where 2 rows is best. The CUDA port of the same
   kernel, run on a Tesla T4, is best at 4, and the RTX 3070 Ti at 4 to 8, where the M4 Pro's
   settings run at 178 tokens/s against 262 for the fused workgroup kernels. So other GPUs want

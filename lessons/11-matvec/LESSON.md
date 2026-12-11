@@ -12,11 +12,11 @@ a token takes at least **bytes per token ÷ memory bandwidth**. On the M4 Pro (2
 
 | Weights | Bytes per weight | Bytes per token | Ceiling | Measured | Of ceiling |
 | --- | --- | --- | --- | --- | --- |
-| 16-bit | 2 | 1,191,968,768 | 229 tokens/s | 187 | 82% |
-| 8-bit | 1 + 2/32 (a 2-byte scale per 32 weights) | 633,233,408 | 431 | 292 | 68% |
-| 4-bit | 0.5 + 2/32 (output table at 8-bit) | 413,032,448 | 661 | 360 | 54% |
+| 16-bit | 2 | 1,191,968,768 | 229 tokens/s | 194 | 85% |
+| 8-bit | 1 + 2/32 (a 2-byte scale per 32 weights) | 633,233,408 | 431 | 318 | 74% |
+| 4-bit | 0.5 + 2/32 (output table at 8-bit) | 413,032,448 | 661 | 386 | 58% |
 
-At 292 tokens/s that is 2 × 595,984,384 × 292 ≈ 348 GFLOP/s of math: cheap. A matrix kernel's one job is
+At 318 tokens/s that is 2 × 595,984,384 × 318 ≈ 379 GFLOP/s of math: cheap. A matrix kernel's one job is
 to stream weights at full bandwidth. (Left out: the embedding row, the norms, and the KV cache, lesson 12.)
 
 ## 2. A few GPU words
@@ -54,13 +54,13 @@ lane 2 → bytes  4,096..4,099    (row 2)      32 lanes, 32 different blocks: no
 ```
 
 It also runs few threads (the output and down projections have 1,024 rows: 16 workgroups of 64), and each
-walks a long loop alone (1,536 steps for down). `matvecNaiveQ` (`kernels.js:748`) is the same with 16-byte
+walks a long loop alone (1,536 steps for down). `matvecNaiveQ` (`kernels.js:778`) is the same with 16-byte
 loads; at 8 bits and K = 1,024 its rows are 1,024 bytes apart. With these kernels, whole tokens ran at 110,
 97 and 73 GB/s at 16, 8 and 4 bits (RESULTS.md section 2, second rung).
 
 ## 4. Kernel 2: a team of threads per row
 
-`matvecFast` (`kernels.js:138`) and `matvecQ` (`kernels.js:667`) use workgroups of 256 threads: 4 rows of
+`matvecFast` (`kernels.js:138`) and `matvecQ` (`kernels.js:697`) use workgroups of 256 threads: 4 rows of
 64 threads at 16 bits, 8 rows of 32 threads when quantized (one 32-weight group per thread per step).
 
 1. **Stage the input** (`stageInput`, `kernels.js:119`): all 256 threads copy x into workgroup memory
@@ -77,8 +77,8 @@ barrier (`kernels.js:154-166`). Measured, against kernel 1 with the loop already
 
 ## 5. Kernel 3: subgroups
 
-`matvecSG` (`kernels.js:844`) is a JavaScript function that writes the WGSL for one shape. It needs the
-`subgroups` feature and 32-wide subgroups (`web/engine/model.js:32`); otherwise the engine uses kernel 2.
+`matvecSG` (`kernels.js:874`) is a JavaScript function that writes the WGSL for one shape. It needs the
+`subgroups` feature and 32-wide subgroups (`web/engine/model.js:35`); otherwise the engine uses kernel 2.
 
 - One subgroup owns `RPS` whole rows (rows per subgroup). Lane `lane` takes 32-weight chunk
   `j = it·32 + lane` of each, for `it` from 0 to K / 1,024 − 1 (1 pass for q/k/v and gate/up, 3 for down).
@@ -108,7 +108,7 @@ var x0 = xin[j * 8u + 0u]; ... var x7 = xin[j * 8u + 7u];
 
 `subgroupAdd` adds over the lanes that reach it, so every lane runs the same loop with no early exit and
 no `if (n < N)`: the row count must divide evenly, and here it always does. Measured (rung 5 against
-rung 4): 16-bit 173 → 187 tokens/s (+8%), 8-bit 236 → 292 (+24%), 4-bit 276 → 360 (+31%).
+rung 4): 16-bit 172 → 185 tokens/s (+7%), 8-bit 241 → 294 (+22%), 4-bit 273 → 351 (+28%).
 
 ## 6. Tuning: about 64 bytes per lane per step
 
@@ -126,7 +126,7 @@ section 4; the full sweeps are in `results/raw/tune-<format>.json`):
 | Output scores (151,936 × 1,024) | 4, 128 | 260 | 263 (2, 256) | 245 |
 
 The row counts follow one rule: **each lane loads about 64 bytes of weights per step**, 128 for the huge
-output matrix. `sgConfig` (`kernels.js:815`) encodes it: rows per subgroup = 64 ÷ chunk bytes (64 at 16
+output matrix. `sgConfig` (`kernels.js:845`) encodes it: rows per subgroup = 64 ÷ chunk bytes (64 at 16
 bits, 32 at 8, 16 at 4), halved for gate + up, never below 1. That gives 1, 2
 and 4 rows for the per-layer matrices at 16, 8 and 4 bits; 1, 1 and 2 for gate + up; and 2, 4 and 4 for
 the output scores (128 bytes, 128 threads per workgroup; at 4 bits the table is 8-bit). The rest use 64.
@@ -155,11 +155,12 @@ Each small matrix takes 2.6 to 4.3 µs longer than streaming at the output matri
 cost per dispatch for starting workgroups, ramping up, and a tail where the last ones finish on an idle GPU.
 Over 642 µs it vanishes; over 11 µs it is almost a quarter. Matrices are 87% of an 8-bit token (2.82 of the
 3.22 ms the jobs add up to) and 92% of a 16-bit one (4.82 of 5.22 ms, from
-`results/raw/bench-bf16-profile.json`).
+`results/raw/before-one-job-attention/bench-bf16-profile.json`). Since attention went into one job
+(lesson 12, section 8) they are 94% and 96%.
 
 ## 8. Unpacking a quantized chunk, briefly
 
-A 32-weight group is 32 small integers plus one float16 scale (lesson 13). The helpers (`kernels.js:628`):
+A 32-weight group is 32 small integers plus one float16 scale (lesson 13). The helpers (`kernels.js:658`):
 
 ```
 i8x4(u)   u32 = [w3 | w2 | w1 | w0], signed bytes, w0 lowest. Shift byte k to the top (u << 24, 16, 8, 0),
@@ -182,13 +183,13 @@ python3 -m http.server 8765 --bind 127.0.0.1
 
 Open <http://localhost:8765/web/test.html?format=bf16>: 16-bit weights are where `matvecNaive` runs. The
 "naive, unfused" lines use it for every matrix, and must all be ✓. Then do the same for `matvecNaiveQ`
-(`kernels.js:748-768`) with `?format=q8`. For more, rewrite the body of `matvecFast` after
+(`kernels.js:778-798`) with `?format=q8`. For more, rewrite the body of `matvecFast` after
 `stageInput` (`kernels.js:151-170`); the "fast" setups at `?format=bf16` check it.
 
 <details>
 <summary>Hints (open only if you're stuck)</summary>
 
-- The model dispatches ⌈N / 64⌉ workgroups of 64 (`model.js:284`): a thread with no row returns.
+- The model dispatches ⌈N / 64⌉ workgroups of 64 (`model.js:332`): a thread with no row returns.
   `bf16lo(u)` is the weight at the even column, `bf16hi(u)` the odd one.
 - For `matvecFast`: `lane = li % 64u`, row `n = wid.x * 4u + li / 64u`. Two `xs` entries per `W` load:
   `unpack8(w, 0u)` goes with `xs[2u * j]`, `unpack8(w, 1u)` with `xs[2u * j + 1u]`.

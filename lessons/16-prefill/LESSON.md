@@ -24,11 +24,11 @@ weight the roles swap, and prefill becomes **compute-bound**: the time goes into
 
 ## 2. A batch on the GPU
 
-`PREFILL_BATCH` = 256 positions (`web/engine/kernels.js:1083`). The batch's first position and size live
+`PREFILL_BATCH` = 256 positions (`web/engine/kernels.js:1117`). The batch's first position and size live
 in a 16-byte buffer read by every prefill kernel as `struct Batch { p0: u32, T: u32 }` (`kernels.js:26`).
-`_pre()` (`web/engine/model.js:420`) makes the activations with one row per position: `x` and the
+`_pre()` (`web/engine/model.js:475`) makes the activations with one row per position: `x` and the
 normalized `xn` are [256, 1,024] floats, `qkv` [256, 4,096], `att` [256, 2,048], `gu` [256, 6,144] and
-`act` [256, 3,072], 17,825,792 bytes in all. `_prefillOps` (`model.js:438`) lists one batch's
+`act` [256, 3,072], 17,825,792 bytes in all. `_prefillOps` (`model.js:493`) lists one batch's
 dispatches, cached like a decode step. Per layer there are 9 (grid sizes at T = 256):
 
 | Kernel | Job | Workgroups |
@@ -46,19 +46,19 @@ dispatches, cached like a decode step. Per layer there are 9 (grid sizes at T = 
 With `embedRows` before the layers and `copyLastRow` after, that is 1 + 28 × 9 + 1 = **254 dispatches for
 256 positions**, against 198 per position one at a time, and no output scores (only the last position's
 are needed, later). The last batch is usually partial, so sizes that depend on T are functions (`perT`,
-`tiles`, `model.js:450`) that `_encodeOps(pass, ops, T)` (`model.js:254`) evaluates. The kernels check
+`tiles`, `model.js:505`) that `_encodeOps(pass, ops, T)` (`model.js:294`) evaluates. The kernels check
 `batch.T` too, since a 64-position tile can overhang the end.
 
 ## 3. `matmul`: one 64 × 64 tile per workgroup
 
-`matmul` (`kernels.js:1152`). Workgroup (x, y) computes outputs `n0 .. n0 + 63` for positions
+`matmul` (`kernels.js:1186`). Workgroup (x, y) computes outputs `n0 .. n0 + 63` for positions
 `m0 .. m0 + 63`. It walks along k in slices of 32, one quantization group:
 
-1. **Load** (`kernels.js:1199-1213`). Thread `li` copies 8 consecutive k's (from `kb = (li % 4) · 8`) of row
+1. **Load** (`kernels.js:1233-1247`). Thread `li` copies 8 consecutive k's (from `kb = (li % 4) · 8`) of row
    `r = li / 4`, from both X and W, into workgroup memory: `xs` and `ws`, each [32 k][64] floats, 8 KB.
-   Weights are decoded to float32 on the way in (`w8`, `kernels.js:1184`). Every format brings 8 weights
+   Weights are decoded to float32 on the way in (`w8`, `kernels.js:1218`). Every format brings 8 weights
    in one load: a `vec4<u32>` at 16 bits, a `vec2<u32>` at 8 bits, a `u32` at 4 bits.
-2. **Multiply** (`kernels.js:1215-1222`), between two `workgroupBarrier()`s (the slice is complete; it isn't
+2. **Multiply** (`kernels.js:1249-1256`), between two `workgroupBarrier()`s (the slice is complete; it isn't
    overwritten early). Thread (tx, ty) = (li % 16, li / 16) owns a strided 4 × 4 block (below). Per k it
    reads 4 values from `xs` and 4 from `ws` and does 16 multiply-adds into `acc`.
 
@@ -85,13 +85,13 @@ still only about 89 GB/s, a third of the 273 GB/s peak.
 ## 4. `attnPrefill`: attention with an online softmax
 
 By now `qkNormRopeStore` (ROWS mode, position `batch.p0 + t`) has written this batch's keys and values
-into the cache, so position p finds keys 0..p there. `attnPrefill` (`kernels.js:1243`) gives every
+into the cache, so position p finds keys 0..p there. `attnPrefill` (`kernels.js:1277`) gives every
 (position, KV head) pair a workgroup of 32 threads, one subgroup. Each lane holds 4 of the 128 dimensions
 (a `vec4`) of the two query heads sharing the KV head, and of each key and value. One `subgroupAdd` per key
 and query head finishes a dot product.
 
 There is no room to store the scores, so the softmax is computed **online**: a running max `m`, a running
-sum `l` and a running output `o`, rescaled whenever the max grows (`kernels.js:1276-1282`):
+sum `l` and a running output `o`, rescaled whenever the max grows (`kernels.js:1310-1316`):
 
 ```wgsl
 let sc = subgroupAdd(dot(q[g], k)) * 0.08838835;   // 1 / sqrt(128), filled in by the generator
@@ -119,15 +119,15 @@ batch it is 5.67 ms of 108.6 (section 6); later batches, whose positions see mor
 
 ## 5. Running the batches, and handing over to decode
 
-`_prefillBatched` (`model.js:480`) loops over the prompt in steps of 256: write `[p0, T]` into the batch
+`_prefillBatched` (`model.js:535`) loops over the prompt in steps of 256: write `[p0, T]` into the batch
 buffer with `queue.writeBuffer`, encode the 254 dispatches, submit. A 600-token prompt goes as 256, 256 and
 88. Rewriting one buffer between batches is safe because `writeBuffer` and `submit` run in queue order, so
 each command buffer sees the numbers written just before it (between two dispatches of one command buffer
 it would not work, lesson 10). One command buffer per batch also means no GPU job runs for seconds.
 
-`copyLastRow` (`kernels.js:1307`) leaves the last position's hidden state in the decode buffer `x`. Then
-`_setState(P - 1, ...)` and one step with `{head: true, body: false}` (`model.js:493-494`) write the first
-new token to `tokens[P]` and `advance`; decoding goes on as in lesson 10. `_batched()` (`model.js:414`)
+`copyLastRow` (`kernels.js:1341`) leaves the last position's hidden state in the decode buffer `x`. Then
+`_setState(P - 1, ...)` and one step with `{head: true, body: false}` (`model.js:548-549`) write the first
+new token to `tokens[P]` and `advance`; decoding goes on as in lesson 10. `_batched()` (`model.js:469`)
 picks this path when `batchPrefill` is set, the KV cache is on, attention isn't being recorded, and
 32-wide subgroups exist (`attnPrefill` needs them).
 
@@ -174,7 +174,7 @@ waits twice.
 
 ## 8. Read it, then rebuild it
 
-The finished code: the body of `attnPrefill`'s `main` (`web/engine/kernels.js:1258-1288`). Copy
+The finished code: the body of `attnPrefill`'s `main` (`web/engine/kernels.js:1292-1322`). Copy
 `kernels.js` somewhere safe, delete that body (keep the bindings, `kc4`/`vc4` and `GROUP`), and write it
 again from section 4. From the project root:
 
@@ -184,7 +184,7 @@ python3 -m http.server 8765 --bind 127.0.0.1
 
 Open <http://localhost:8765/web/test.html?format=q8>. Your kernel runs in "batched prefill", "batched
 prefill, 16-bit KV" and the 600-token checks; every line must be a ✓, ending in "all 128 checks pass".
-For more, rewrite `matmul`'s multiply loop (`kernels.js:1215-1222`) from section 3.
+For more, rewrite `matmul`'s multiply loop (`kernels.js:1249-1256`) from section 3.
 
 <details>
 <summary>Hints (open only if you're stuck)</summary>

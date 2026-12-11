@@ -4,6 +4,7 @@
 import { GPU, initGPU } from "./engine/gpu.js";
 import { loadQuantized, loadSafetensors } from "./engine/weights.js";
 import { Qwen3GPU } from "./engine/model.js";
+import { SHORT_MAX } from "./engine/kernels.js";
 import { BASE, BF16_URL, quantDir } from "./models.js";
 
 const GOLDEN = "../golden";
@@ -71,6 +72,11 @@ async function main() {
     check("subgroup kernel matches the CPU at every setting the model uses", !f.length,
       f.length ? `wrong at ${f.map((s) => s.error ? `(the check itself failed: ${s.error})` : `N ${s.N} K ${s.K} ${s.fmt}${s.norm ? " norm" : ""}${s.add ? " add" : ""}${s.gateUp ? " gate+up" : ""} rows/subgroup ${s.RPS}`).join("; ")}; the model fell back to the workgroup kernels` : "");
   }
+  if (model.attnCheck) {
+    const f = model.attnCheck;
+    check("one-dispatch attention matches the CPU, both cache formats", !f.length,
+      f.length ? `wrong at ${f.map((s) => s.error ? `(the check itself failed: ${s.error})` : `position ${s.pos}${s.KV16 ? ", 16-bit cache" : ""} (${s.worst.toExponential(1)})`).join("; ")}; the model fell back to the split attention` : "");
+  }
   const cases = await Promise.all(CASES.map((c) => golden(c)));
   const cases16 = await Promise.all(CASES.map((c) => golden(c, true)));
 
@@ -93,6 +99,10 @@ async function main() {
     ] : []),
     { name: "fast, unfused, 16-bit KV", opts: { matvec: "fast", fused: false, kv16: true, ...one } },
     { name: `${best}, fused, 16-bit KV`, opts: { matvec: best, fused: true, kv16: true, ...one } },
+    // The fused setups above use the one-dispatch attention (every prompt here is short); these
+    // two keep the chunked attention that longer conversations use under test as well.
+    { name: `${best}, fused, chunked attention`, opts: { matvec: best, fused: true, kv16: false, shortAttn: false, ...one } },
+    { name: `${best}, fused, chunked attention, 16-bit KV`, opts: { matvec: best, fused: true, kv16: true, shortAttn: false, ...one } },
     ...(model.hasSubgroups ? [
       { name: "batched prefill", opts: { matvec: best, fused: true, kv16: false, batchPrefill: true } },
       { name: "batched prefill, 16-bit KV", opts: { matvec: best, fused: true, kv16: true, batchPrefill: true } },
@@ -102,7 +112,7 @@ async function main() {
   for (const setup of setups) {
     log(`\n— ${setup.name} —`);
     for (const g of setup.opts.kv16 ? cases16 : cases) {
-      model.setOptions({ ...setup.opts, gpuLoop: true, kvCache: true });
+      model.setOptions({ shortAttn: true, ...setup.opts, gpuLoop: true, kvCache: true });
       const { layers, logits } = await model.debugPrefill(g.prompt_ids);
       const { L, H } = model.d;
       let worst = 0;
@@ -143,15 +153,19 @@ async function main() {
   if (model.hasSubgroups) {
     log("\n— batched prefill across batches —");
     // 600 positions: two full batches of 256 and a partial one. No answer key covers a prompt
-    // this long, so the reference is the one-position-at-a-time path tested above.
+    // this long, so the reference is the one-position-at-a-time path tested above. For it, the
+    // one-dispatch attention hands over to the chunked one at position 300 instead of 1,024, so
+    // the two kernels also have to agree on a cache the other one wrote.
     const base = cases.find((c) => c.case === "chat_long").prompt_ids;
     const ids = Array.from({ length: 600 }, (_, i) => base[i % base.length]);
     for (const kv16 of [false, true]) {
       const tag = kv16 ? "16-bit KV" : "32-bit KV";
-      model.setOptions({ matvec: best, fused: true, kv16, batchPrefill: false });
+      model.setOptions({ matvec: best, fused: true, kv16, batchPrefill: false, shortAttn: true });
+      model.shortMax = 300;
       const serial = await model.debugPrefill(ids);
       const wantIds = [];
       for await (const t of model.generate(ids, { maxNewTokens: 8 })) wantIds.push(t.id);
+      model.shortMax = SHORT_MAX;
       model.setOptions({ batchPrefill: true });
       const batched = await model.debugPrefill(ids);
       const gotIds = [];
@@ -178,7 +192,7 @@ async function main() {
     const want = g.greedy_ids.filter((t) => !EOS.includes(t)).slice(0, 12);
     for (const [name, opts] of [["wait for every token", { gpuLoop: false, kvCache: true }],
                                 ["no KV cache", { gpuLoop: false, kvCache: false }]]) {
-      model.setOptions({ matvec: best, fused: true, kv16: false, batchPrefill: false, ...opts });
+      model.setOptions({ matvec: best, fused: true, kv16: false, batchPrefill: false, shortAttn: true, ...opts });
       const got = [];
       for await (const t of model.generate(g.prompt_ids, { maxNewTokens: want.length })) got.push(t.id);
       check(`${name}: same tokens`, JSON.stringify(got) === JSON.stringify(want), `${got.length} tokens`);

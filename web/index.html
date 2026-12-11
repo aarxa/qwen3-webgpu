@@ -8,15 +8,15 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="qwen3-webgpu">
 <meta property="og:title" content="Qwen3 in a browser tab, from scratch">
-<meta property="og:description" content="An LLM inference engine written from scratch in WebGPU: Qwen3-0.6B running in your browser tab at 292 tokens/s (8-bit, Apple M4 Pro). Every kernel, the tokenizer and the quantizer written by hand.">
+<meta property="og:description" content="An LLM inference engine written from scratch in WebGPU: Qwen3-0.6B running in your browser tab at 318 tokens/s (8-bit, Apple M4 Pro). Every kernel, the tokenizer and the quantizer written by hand.">
 <meta property="og:url" content="https://aarxa.github.io/qwen3-webgpu/">
 <meta property="og:image" content="https://aarxa.github.io/qwen3-webgpu/web/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="A language model, in this tab: Qwen3-0.6B in WebGPU, with a bar chart of tokens per second rising from 129 to 292 as each optimization is added.">
+<meta property="og:image:alt" content="A language model, in this tab: Qwen3-0.6B in WebGPU, with a bar chart of tokens per second rising from 120 to 318 as each optimization is added.">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Qwen3 in a browser tab, from scratch">
-<meta name="twitter:description" content="An LLM inference engine written from scratch in WebGPU: Qwen3-0.6B running in your browser tab at 292 tokens/s (8-bit, Apple M4 Pro). Every kernel, the tokenizer and the quantizer written by hand.">
+<meta name="twitter:description" content="An LLM inference engine written from scratch in WebGPU: Qwen3-0.6B running in your browser tab at 318 tokens/s (8-bit, Apple M4 Pro). Every kernel, the tokenizer and the quantizer written by hand.">
 <meta name="twitter:image" content="https://aarxa.github.io/qwen3-webgpu/web/og.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -44,11 +44,11 @@
     <h1>A language model,<br>in this tab</h1>
     <p class="lede">Qwen3-0.6B running on your GPU through WebGPU. The engine is written from scratch: the
       weight loader, every GPU kernel, the tokenizer and the 8- and 4-bit quantizer. No ML libraries,
-      no runtime, about 3,100 lines of JavaScript and WGSL.</p>
+      no runtime, about 3,300 lines of JavaScript and WGSL.</p>
     <div class="facts" id="facts">
       <span>28 layers · 596M parameters</span>
       <span>checked against Hugging Face at every layer</span>
-      <span id="fact-speed">292 tokens/s on an Apple M4 Pro (8-bit)</span>
+      <span id="fact-speed">318 tokens/s on an Apple M4 Pro (8-bit)</span>
     </div>
   </section>
 
@@ -133,11 +133,12 @@
             <div class="what">Which matrix × vector kernel. Most of each token's time goes here.</div>
           </div>
           <label class="check"><input type="checkbox" data-opt="fused"> fuse small kernels, chunked attention</label>
+          <label class="check"><input type="checkbox" data-opt="shortAttn"> attention in one job while the conversation is short</label>
           <label class="check"><input type="checkbox" data-opt="gpuLoop"> queue tokens ahead on the GPU</label>
           <label class="check"><input type="checkbox" data-opt="kvCache"> keep a KV cache</label>
           <label class="check"><input type="checkbox" data-opt="kv16"> store it in 16 bits</label>
           <label class="check"><input type="checkbox" data-opt="batchPrefill"> read the prompt in batches</label>
-          <div class="note" id="switch-note">The first two apply instantly, even mid-answer. The rest apply to the next answer.</div>
+          <div class="note" id="switch-note">The first three apply instantly, even mid-answer. The rest apply to the next answer.</div>
         </div>
       </div>
     </div>
@@ -293,7 +294,7 @@
       <h3>Inside</h3>
       <ul>
         <li>Weights parsed by hand from safetensors and streamed straight into GPU buffers.</li>
-        <li>One decode step is about 200 GPU dispatches, queued 12 tokens ahead; the CPU only reads back token ids.</li>
+        <li>One decode step is 146 GPU dispatches (202 past 1,024 positions), queued 12 tokens ahead; the CPU only reads back token ids.</li>
         <li>Sampling (temperature + min-p) runs on the GPU with the Gumbel-max trick.</li>
       </ul>
     </div>
@@ -308,7 +309,7 @@
     <div>
       <h3>Next</h3>
       <ul>
-        <li>One persistent kernel per layer, to cut the start-up cost of 200 small dispatches.</li>
+        <li>One persistent kernel per layer, to cut the start-up cost of 146 small dispatches.</li>
         <li>Bigger register tiles (or subgroup matrix ops) for the prompt kernel.</li>
         <li>Speculative decoding with a smaller draft model.</li>
       </ul>

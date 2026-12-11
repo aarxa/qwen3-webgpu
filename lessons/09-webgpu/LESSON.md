@@ -45,7 +45,7 @@ and `unmap()` hands the buffer to the GPU for good. The size must be a multiple 
 
 ## 4. Kernels: shader modules and pipelines
 
-The smallest kernel is the residual add used when fusion is off (`web/engine/kernels.js:450`), here with
+The smallest kernel is the residual add used when fusion is off (`web/engine/kernels.js:480`), here with
 N = 1,024 filled in:
 
 ```wgsl
@@ -66,18 +66,18 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>) {
 Each kernel in `kernels.js` is a template string with the sizes baked in (`${N}u`), so every matrix shape
 gets its own compiled variant. `gpu.pipeline(key, code)` (`gpu.js:53`) compiles one: `createShaderModule`,
 `getCompilationInfo` to report WGSL errors with line numbers, then `createComputePipelineAsync`. The model
-compiles all its variants at startup, in parallel (`web/engine/model.js:173`). `layout: "auto"`
+compiles all its variants at startup, in parallel (`web/engine/model.js:213`). `layout: "auto"`
 (`gpu.js:64`) lets the browser derive the **bind group layout** (which bindings exist, of what kind) from
 the WGSL. The price: a bind group made from one pipeline's automatic layout works only with that pipeline.
 
 ## 5. Bind groups, and binding part of a buffer
 
 A **bind group** fills a kernel's bindings with real buffers (`gpu.bindGroup`, `gpu.js:73`). The model's
-never change, so each is made once and cached by name (`_bg`, `model.js:220`). An entry can also be
+never change, so each is made once and cached by name (`_bg`, `model.js:260`). An entry can also be
 `{buffer, offset, size}`, a **sub-range**: the kernel sees only that slice, as if it were the whole array.
 With fusion off, the k projection binds rows 2,048 to 3,071 of the packed `qkv` matrix (section 6) and
-writes floats 2,048 to 3,071 of the `qkv` activations (`model.js:308`; weight slices come from `_mat`,
-`model.js:238`).
+writes floats 2,048 to 3,071 of the `qkv` activations (`model.js:360`; weight slices come from `_mat`,
+`model.js:278`).
 
 **A storage binding's offset must be a multiple of `minStorageBufferOffsetAlignment`, 256 bytes by
 default.** The engine's offsets all are:
@@ -91,7 +91,7 @@ default.** The engine's offsets all are:
 A 16-bit matrix with 1,000 columns would break the rule: row 1,000 starts at byte 2,000,000, not a
 multiple of 256. Then the slice needs its own buffer, or the kernel takes the row offset as a number.
 
-**Recording and running work.** Nothing runs until it is submitted (`_submit`, `model.js:387`):
+**Recording and running work.** Nothing runs until it is submitted (`_submit`, `model.js:442`):
 
 ```js
 const enc = device.createCommandEncoder();
