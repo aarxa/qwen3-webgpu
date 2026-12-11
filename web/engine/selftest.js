@@ -55,19 +55,15 @@ function makeMatrix(rows, cols, fmt, rand) {
   return { W: words, S: sc, ref };
 }
 
-// Run matvecSG once with `spec` ({ N, K, fmt, norm, add, gateUp, eps, RPS, THREADS }) on random
-// numbers and compare with the CPU. Returns the worst error relative to the largest output, and
-// how many of the N outputs are off by more than TOL of it.
-export const TOL = 1e-3;
-export async function checkMatvecSG(gpu, spec, rand = rng()) {
-  const { N, K: Kd, fmt, norm = false, add = false, gateUp = false, eps = 1e-6, RPS, THREADS } = spec;
-  const rows = gateUp ? 2 * N : N;
-  const M = makeMatrix(rows, Kd, fmt, rand);
+// A random matrix-vector problem for matvecSG (`shape`: { N, K, fmt, norm, add, gateUp, eps }),
+// its GPU buffers, and the CPU's answer in float64. runCase runs it at one setting.
+export function makeCase(gpu, shape, rand = rng()) {
+  const { N, K: Kd, fmt, norm = false, add = false, gateUp = false, eps = 1e-6 } = shape;
+  const M = makeMatrix(gateUp ? 2 * N : N, Kd, fmt, rand);
   const x = Float32Array.from({ length: Kd }, () => rand() * 2 - 1);
   const nwBits = Uint16Array.from({ length: Kd }, () => toBF16(0.5 + rand()));
   const y0 = Float32Array.from({ length: N }, () => rand() * 2 - 1);
 
-  // The CPU's answer, in float64.
   const nw = Float64Array.from(nwBits, fromBF16);
   const inv = norm ? 1 / Math.sqrt(x.reduce((a, t) => a + t * t, 0) / Kd + eps) : 1;
   const xs = Float64Array.from(x, (t, k) => (norm ? t * nw[k] : t));
@@ -77,45 +73,62 @@ export async function checkMatvecSG(gpu, spec, rand = rng()) {
     if (gateUp) { const g = dot(n), u = dot(n + N); ref[n] = (g / (1 + Math.exp(-g))) * u; }
     else ref[n] = (add ? y0[n] : 0) + dot(n);
   }
-  const maxRef = ref.reduce((a, t) => Math.max(a, Math.abs(t)), 0);
 
-  // The GPU's.
   const S = GPUBufferUsage.STORAGE;
   const Wb = gpu.buffer(M.W.byteLength, S); gpu.write(Wb, M.W);
   const Sb = M.S ? gpu.buffer(M.S.byteLength, S) : null; if (Sb) gpu.write(Sb, M.S);
   const xb = gpu.buffer(Kd * 4, S); gpu.write(xb, x);
-  const yb = gpu.buffer(N * 4, S); gpu.write(yb, add ? y0 : new Float32Array(N));
+  const yb = gpu.buffer(N * 4, S);
   const nwb = norm ? gpu.buffer(Kd * 2, S) : null; if (nwb) gpu.write(nwb, nwBits);
-  const code = K.matvecSG({ N, K: Kd, fmt, norm, add, gateUp, eps, RPS, THREADS });
-  const pipe = await gpu.pipeline(`check:${fmt}:${N}:${Kd}:${norm}:${add}:${gateUp}:${RPS}:${THREADS}`, code);
+  return {
+    shape: { N, K: Kd, fmt, norm, add, gateUp, eps }, y0, ref,
+    maxRef: ref.reduce((a, t) => Math.max(a, Math.abs(t)), 0), buffers: [Wb, Sb, xb, yb, nwb],
+  };
+}
+export const freeCase = (c) => c.buffers.forEach((b) => b?.destroy());
+
+// Run matvecSG on `c` with { RPS, THREADS, KS }. Returns the worst error relative to the largest
+// output, and how many of the N outputs are off by more than TOL of it.
+export const TOL = 1e-3;
+export async function runCase(gpu, c, { RPS, THREADS, KS = 1 }) {
+  const { N, K: Kd, fmt, norm, add, gateUp, eps } = c.shape;
+  const [Wb, Sb, xb, yb, nwb] = c.buffers;
+  gpu.write(yb, add ? c.y0 : new Float32Array(N));
+  const code = K.matvecSG({ N, K: Kd, fmt, norm, add, gateUp, eps, RPS, THREADS, KS });
+  const pipe = await gpu.pipeline(`check:${fmt}:${N}:${Kd}:${norm}:${add}:${gateUp}:${RPS}:${THREADS}:${KS}`, code);
   const enc = gpu.device.createCommandEncoder();
   const pass = enc.beginComputePass();
   pass.setPipeline(pipe);
   pass.setBindGroup(0, gpu.bindGroup(pipe, [Wb, ...(Sb ? [Sb] : []), xb, yb, ...(nwb ? [nwb] : [])]));
-  pass.dispatchWorkgroups(N / ((THREADS / 32) * RPS));
+  pass.dispatchWorkgroups(N / ((THREADS / 32 / KS) * RPS));
   pass.end();
   gpu.device.queue.submit([enc.finish()]);
   const y = await gpu.read(yb, N * 4);
-  [Wb, Sb, xb, yb, nwb].forEach((b) => b?.destroy());
-
   let worst = 0, bad = 0;
   for (let n = 0; n < N; n++) {
-    const e = Number.isFinite(y[n]) ? Math.abs(y[n] - ref[n]) / maxRef : Infinity;
+    const e = Number.isFinite(y[n]) ? Math.abs(y[n] - c.ref[n]) / c.maxRef : Infinity;
     worst = Math.max(worst, e);
     if (!(e < TOL)) bad++;
   }
   return { ok: worst < TOL, worst, bad };
 }
 
+// One problem at one setting: `spec` is a shape plus { RPS, THREADS, KS }.
+export async function checkMatvecSG(gpu, spec, rand = rng()) {
+  const c = makeCase(gpu, spec, rand);
+  try { return await runCase(gpu, c, spec); } finally { freeCase(c); }
+}
+
 // The load-time check. `shapes`: the model's subgroup kernels as { N, K, fmt, norm, add, gateUp,
-// eps }. Each runs with the rows per subgroup and threads it gets at its real size, on 256 rows (a
-// multiple of every workgroup's row count) and its real K. Returns the settings that failed.
-export async function subgroupMatvecFailures(gpu, shapes) {
+// eps }. Each runs with the settings it gets at its real size on this kind of GPU (`kind`, see
+// kernels.js sgKind), on 256 rows (a multiple of every workgroup's row count) and its real K.
+// Returns the settings that failed.
+export async function subgroupMatvecFailures(gpu, shapes, kind = "") {
   const rand = rng(2026);
   const done = new Set(), failed = [];
   for (const s of shapes) {
-    const { RPS, THREADS } = K.sgConfig(s.N, s.fmt, s.gateUp);
-    const spec = { ...s, N: 256, RPS, THREADS };
+    const { RPS, THREADS, KS } = K.sgConfig(s.N, s.fmt, s.gateUp, kind);
+    const spec = { ...s, N: 256, RPS, THREADS, KS };
     const key = JSON.stringify(spec);
     if (done.has(key)) continue;
     done.add(key);

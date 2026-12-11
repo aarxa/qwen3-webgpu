@@ -7,7 +7,7 @@
 </style>
 <h1>Subgroup kernel check</h1>
 <p>Two small tests, no model download. First, how this GPU groups a workgroup's threads into subgroups, and whether they come back together after a branch only one of them takes.
-Second, the subgroup matrix × vector kernel in every format, variant, rows-per-subgroup and threads-per-workgroup
-setting, on random data, against the same product computed on the CPU. Third, how numbers are rounded to 16 bits for the 16-bit KV cache. Takes a few seconds.</p>
+Second, the subgroup matrix × vector kernel in every format, variant and setting
+(threads per workgroup, rows per subgroup, subgroups per row), on random data, against the same product computed on the CPU. Third, how numbers are rounded to 16 bits for the 16-bit KV cache. Takes a few seconds.</p>
 <pre id="log"></pre>
 <script type="module" src="sgcheck.js"></script>

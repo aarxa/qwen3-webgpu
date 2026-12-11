@@ -8,14 +8,15 @@
 //    matrix kernel used to end with subgroupAdd, then `if (lane == r) store`, then the next
 //    subgroupAdd, and on NVIDIA under Direct3D 12 that next sum missed lanes.
 // 2. The subgroup matrix × vector kernel (kernels.js matvecSG), in every format, variant and
-//    (rows per subgroup, threads per workgroup) setting, on random data, against the CPU.
+//    setting (threads per workgroup, rows per subgroup, subgroups per row), on random data,
+//    against the CPU.
 // 3. Rounding to 16 bits, as the 16-bit KV cache does: the browser's pack2x16float and the
 //    engine's own f16_bits, against Float16Array (round to nearest, ties to even).
 //
 // Results end up in window.__sgcheck.
 
 import { GPU, initGPU } from "./engine/gpu.js";
-import { checkMatvecSG, rng } from "./engine/selftest.js";
+import { makeCase, runCase, freeCase, rng } from "./engine/selftest.js";
 import { F16 } from "./engine/kernels.js";
 
 const out = document.getElementById("log");
@@ -103,28 +104,35 @@ fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(subgroup_invocation_id) 
 }
 
 async function matvecTest(gpu) {
-  log("\n2. Subgroup matrix × vector kernel against the CPU (worst error relative to the largest output)");
+  log("\n2. Subgroup matrix × vector kernel against the CPU, at every setting (threads / rows per subgroup / subgroups per row)");
   const N = 256;
   const VARIANTS = [
     { name: "plain", K: 1024, opts: {} },
-    { name: "norm", K: 1024, opts: { norm: true } },
+    { name: "norm, K 2048", K: 2048, opts: { norm: true } },
     { name: "add, K 3072", K: 3072, opts: { add: true } },
-    { name: "gate+up, norm", K: 1024, opts: { norm: true, gateUp: true } },
+    { name: "gate+up, norm, K 2048", K: 2048, opts: { norm: true, gateUp: true } },
   ];
   const rand = rng(1);
   for (const fmt of [8, 4, "bf16"]) {
     for (const v of VARIANTS) {
-      const row = [];
-      for (const THREADS of [32, 64, 128, 256]) {
-        for (const RPS of [1, 2, 4, 8]) {
-          if (N % ((THREADS / 32) * RPS)) continue;
-          const r = await checkMatvecSG(gpu, { N, K: v.K, fmt, ...v.opts, RPS, THREADS }, rand);
-          R.matvec.push({ fmt: String(fmt), variant: v.name, THREADS, RPS, ok: r.ok, worst: r.worst, badRows: r.bad });
-          row.push(`${THREADS}/${RPS} ${r.ok ? "ok" : `✗ ${r.bad} rows`}`);
+      const c = makeCase(gpu, { N, K: v.K, fmt, ...v.opts }, rand);
+      const failed = [];
+      let tried = 0;
+      for (const THREADS of [32, 64, 96, 128, 192, 256]) {
+        for (const KS of [1, 2, 3]) {
+          if ((THREADS / 32) % KS || (v.K / 1024) % KS) continue;
+          for (const RPS of [1, 2, 4, 8, 16]) {
+            if (N % ((THREADS / 32 / KS) * RPS)) continue;
+            const r = await runCase(gpu, c, { RPS, THREADS, KS });
+            tried++;
+            R.matvec.push({ fmt: String(fmt), variant: v.name, THREADS, RPS, KS, ok: r.ok, worst: r.worst, badRows: r.bad });
+            if (!r.ok) failed.push(`${THREADS}/${RPS}/${KS} (${r.bad} rows)`);
+          }
         }
       }
-      const allOk = R.matvec.filter((r) => r.fmt === String(fmt) && r.variant === v.name).every((r) => r.ok);
-      log(`   ${String(fmt === "bf16" ? "bf16" : `${fmt}-bit`).padEnd(6)} ${v.name.padEnd(14)} (threads/rows per subgroup) ${row.join(", ")}`, allOk ? "pass" : "fail");
+      freeCase(c);
+      const label = `${String(fmt === "bf16" ? "bf16" : `${fmt}-bit`).padEnd(6)} ${v.name.padEnd(22)}`;
+      log(`   ${label} ${tried - failed.length} of ${tried} settings ok${failed.length ? `; wrong at ${failed.join(", ")}` : ""}`, failed.length ? "fail" : "pass");
     }
   }
 }
