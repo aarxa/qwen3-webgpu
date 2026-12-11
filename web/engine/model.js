@@ -5,6 +5,7 @@
 // CPU can queue many steps back to back and only reads back the token ids.
 
 import * as K from "./kernels.js";
+import { attnShortFailures, subgroupMatvecFailures } from "./selftest.js";
 
 export const DEFAULT_OPTIONS = {
   matvec: "subgroup", // "naive" | "fast" | "subgroup": which matrix-vector kernel to use
@@ -16,12 +17,16 @@ export const DEFAULT_OPTIONS = {
                     // Takes effect from the next sequence (a cache can't change format halfway).
   batchPrefill: true, // run the prompt through in batches of positions (matrix × matrix kernels)
                     // instead of one position at a time. Needs subgroups; uses the KV cache.
+  shortAttn: true,  // while the conversation is short, do a layer's whole attention (norms, RoPE,
+                    // cache write, softmax) in one dispatch instead of three. Needs fused and subgroups.
 };
 
 const EOS = [151645, 151643];
 
 export class Qwen3GPU {
-  constructor(gpu, cfg, weights, { maxCtx = 2048, validVocab = cfg.vocab_size } = {}) {
+  // gpuKind: the subgroup kernel's settings, normally picked from the GPU (kernels.js sgKind);
+  // the test and bench pages can force one with ?sg=nvidia or ?sg=default.
+  constructor(gpu, cfg, weights, { maxCtx = 2048, validVocab = cfg.vocab_size, gpuKind } = {}) {
     this.gpu = gpu;
     this.cfg = cfg;
     this.w = weights.buffers;
@@ -30,6 +35,7 @@ export class Qwen3GPU {
       : { layerBits: weights.manifest.layerBits, embedBits: weights.manifest.embedBits };
     // The subgroup kernels assume 32-thread subgroups (Apple, NVIDIA, and most others).
     this.hasSubgroups = gpu.features.has("subgroups") && gpu.info?.subgroupMinSize === 32 && gpu.info?.subgroupMaxSize === 32;
+    this.gpuKind = gpuKind ?? K.sgKind(gpu.info);
     this.options = { ...DEFAULT_OPTIONS };
     if (!this.hasSubgroups) this.options.matvec = "fast";
     this._kv16 = this.options.kv16;
@@ -49,13 +55,48 @@ export class Qwen3GPU {
     d.KVW = d.NKV * d.HD;
     d.GROUP = d.NH / d.NKV;
     d.NP = Math.ceil(d.V / K.ARGMAX_CHUNK);
+    this.shortMax = K.SHORT_MAX; // positions below this use the one-dispatch attention (tests lower it)
+    this.hasShortAttn = this.hasSubgroups; // the one-dispatch attention, until the load-time check says otherwise
     this.bindGroups = new Map();
   }
 
   static async create(gpu, cfg, weights, opts) {
     const m = new Qwen3GPU(gpu, cfg, weights, opts);
+    if (m.hasSubgroups) await m._checkSubgroups();
     await m._init();
     return m;
+  }
+
+  // Run the subgroup kernel once at every setting this model uses and compare with the CPU (see
+  // selftest.js). If any answer is wrong on this GPU, use the workgroup kernels instead: slower,
+  // but right. The batched prompt goes too, since it needs the subgroup kernel for the scores.
+  async _checkSubgroups() {
+    const { d } = this;
+    const q = this.quant;
+    const lb = q ? q.layerBits : "bf16", eb = q ? q.embedBits : "bf16";
+    const sg = (N, Kd, fmt, extra = {}) => ({ N, K: Kd, fmt, eps: d.eps, ...extra });
+    // The same shapes as the subgroup kernels in _init. If the check itself breaks (a shader that
+    // won't compile, say), that counts as a failure too.
+    const failed = await subgroupMatvecFailures(this.gpu, [
+      sg(d.NQ, d.H, lb), sg(d.KVW, d.H, lb), sg(d.H, d.NQ, lb), sg(d.I, d.H, lb), sg(d.H, d.I, lb), sg(d.V, d.H, eb),
+      sg(d.NQ + 2 * d.KVW, d.H, lb, { norm: true }), sg(d.H, d.NQ, lb, { add: true }),
+      sg(d.I, d.H, lb, { norm: true, gateUp: true }), sg(d.H, d.I, lb, { add: true }), sg(d.V, d.H, eb, { norm: true }),
+    ], this.gpuKind).catch((e) => [{ error: String(e) }]);
+    this.subgroupCheck = failed;
+    if (failed.length) {
+      console.warn("The subgroup kernel gave wrong answers on this GPU; using the workgroup kernels instead.", failed);
+      this.hasSubgroups = false;
+      this.hasShortAttn = false;
+      this.options.matvec = "fast";
+      return;
+    }
+    // The one-dispatch attention gets the same treatment; if it's wrong, the split one runs instead.
+    const attnFailed = await attnShortFailures(this.gpu, d).catch((e) => [{ error: String(e) }]);
+    this.attnCheck = attnFailed;
+    if (attnFailed.length) {
+      console.warn("The one-dispatch attention gave wrong answers on this GPU; using the split attention instead.", attnFailed);
+      this.hasShortAttn = false;
+    }
   }
 
   async _init() {
@@ -139,7 +180,7 @@ export class Qwen3GPU {
     };
     if (this.hasSubgroups) {
       const fmt = (bits) => (q ? bits : "bf16");
-      const sg = (N, Kd, bits, extra = {}) => K.matvecSG({ N, K: Kd, fmt: fmt(bits), eps: d.eps, ...extra });
+      const sg = (N, Kd, bits, extra = {}) => K.matvecSG({ N, K: Kd, fmt: fmt(bits), eps: d.eps, gpu: this.gpuKind, ...extra });
       Object.assign(specs, {
         subgroupQ: sg(d.NQ, d.H, lb),
         subgroupKV: sg(d.KVW, d.H, lb),
@@ -152,6 +193,8 @@ export class Qwen3GPU {
         subgroupFusedGateUp: sg(d.I, d.H, lb, { norm: true, gateUp: true }),
         subgroupFusedDown: sg(d.H, d.I, lb, { add: true }),
         subgroupFusedLm: sg(d.V, d.H, eb, { norm: true }),
+        attnShort: K.attnShort(d),
+        attnShort16: K.attnShort({ ...d, KV16: true }),
       });
       // The batched prefill (its attention kernel uses subgroups too).
       const mm = (N, Kd, add = false) => K.matmul({ N, K: Kd, fmt: fmt(lb), add });
@@ -263,15 +306,23 @@ export class Qwen3GPU {
 
   // body: false leaves out the embedding and the layers, for the step that picks the first new
   // token after a batched prefill (which has already left the last position's hidden state in x).
-  _steps({ head, capture = false, body = true }) {
+  // pos: the position this step works on, when the caller knows it (it picks the attention kernel).
+  _steps({ head, capture = false, body = true, pos }) {
     const o = this.options;
-    const key = `${o.matvec}|${o.fused}|${o.lens}|${this._kv16}|${head}|${capture}|${body}`;
+    const short = this._short(pos);
+    const key = `${o.matvec}|${o.fused}|${o.lens}|${this._kv16}|${head}|${capture}|${body}|${short}`;
     if (!this._stepCache) this._stepCache = new Map();
-    if (!this._stepCache.has(key)) this._stepCache.set(key, this._buildStep({ head, capture, body }));
+    if (!this._stepCache.has(key)) this._stepCache.set(key, this._buildStep({ head, capture, body, short }));
     return this._stepCache.get(key);
   }
 
-  _buildStep({ head, capture, body = true }) {
+  // Whether the step at position `pos` can use the one-dispatch attention.
+  _short(pos) {
+    const o = this.options;
+    return !!(o.shortAttn && o.fused && !o.lens && this.hasShortAttn && pos !== undefined && pos < this.shortMax);
+  }
+
+  _buildStep({ head, capture, body = true, short = false }) {
     const ops = [];
     const { d, b, w, p } = this;
     const { fused, lens } = this.options;
@@ -280,8 +331,8 @@ export class Qwen3GPU {
     const perWg = this.quant ? K.Q_ROWS_PER_WG : K.matvecRowsPerWorkgroup;
     const fmt = (bits) => (this.quant ? bits : "bf16");
     // Workgroups needed for a matrix with n output rows.
-    const rows = (n, bits = this.quant?.layerBits, gateUp = false) =>
-      mv === "naive" ? Math.ceil(n / 64) : mv === "subgroup" ? n / K.sgRowsPerWorkgroup(n, fmt(bits), gateUp) : n / perWg;
+    const rows = (n, bits = this.quant?.layerBits, gateUp = false, Kd = d.H) =>
+      mv === "naive" ? Math.ceil(n / 64) : mv === "subgroup" ? n / K.sgRowsPerWorkgroup(n, fmt(bits), gateUp, this.gpuKind, Kd) : n / perWg;
     const F = mv === "subgroup" ? "subgroupFused" : "fused"; // fused kernels: the tuned or the subgroup kind
     const kv16 = this._kv16;          // fixed for the whole sequence by _setState
     const C = kv16 ? "16" : "";       // suffix of the kernels that touch the cache
@@ -299,7 +350,11 @@ export class Qwen3GPU {
       const kc = cache.kc[l], vc = cache.vc[l];
 
       // ---- attention block ----
-      if (fused) {
+      if (fused && short) {
+        // Everything from the norms to the weighted sum in one dispatch; the result lands over q.
+        this._op(ops, "q, k, v projections", F + "QKV", l, [...this._mat(L + "qkv", d.H, 0, QKV, lb), b.x, b.qkv, w[L + "norm1"]], rows(QKV));
+        this._op(ops, "attention", "attnShort" + C, l, [b.qkv, b.state, w[L + "q_norm"], w[L + "k_norm"], b.cos, b.sin, kc, vc], d.NH);
+      } else if (fused) {
         this._op(ops, "q, k, v projections", F + "QKV", l, [...this._mat(L + "qkv", d.H, 0, QKV, lb), b.x, b.qkv, w[L + "norm1"]], rows(QKV));
         this._op(ops, "q/k norm, RoPE, cache write", "qkNormRopeStore" + C, l, [b.qkv, b.state, w[L + "q_norm"], w[L + "k_norm"], b.cos, b.sin, kc, vc], d.NH + 2 * d.NKV);
       } else {
@@ -313,7 +368,9 @@ export class Qwen3GPU {
       }
       // Attention: the number of positions grows every token, so this dispatch's size is read
       // from a GPU buffer that the previous step's `advance` kernel filled in.
-      if (chunked) {
+      if (short) {
+        // (done above)
+      } else if (chunked) {
         ops.push({ group: "attention", pipe: p["attnPartial" + C], indirect: b.args, indirectOffset: 16,
           bg: this._bg(`attnPartial${C}:${l}`, p["attnPartial" + C], [b.qkv, kc, vc, b.state, b.part, b.ml]) });
         this._op(ops, "attention", "attnCombine", "", [b.part, b.ml, b.state, b.att], d.NH);
@@ -328,22 +385,23 @@ export class Qwen3GPU {
         }
       }
       if (fused) {
-        this._op(ops, "output projection", F + "O", l, [...this._mat(L + "o", d.NQ, 0, d.H, lb), b.att, b.x], rows(d.H));
+        const att = short ? sub(b.qkv, 0, d.NQ * 4) : b.att;
+        this._op(ops, "output projection", F + "O", short ? `${l}s` : l, [...this._mat(L + "o", d.NQ, 0, d.H, lb), att, b.x], rows(d.H, lb, false, d.NQ));
       } else {
-        this._op(ops, "output projection", mv + "O", l, [...this._mat(L + "o", d.NQ, 0, d.H, lb), b.att, b.o], rows(d.H));
+        this._op(ops, "output projection", mv + "O", l, [...this._mat(L + "o", d.NQ, 0, d.H, lb), b.att, b.o], rows(d.H, lb, false, d.NQ));
         this._op(ops, "residual adds", "addH", "o", [b.x, b.o], Math.ceil(d.H / 256));
       }
 
       // ---- MLP block ----
       if (fused) {
         this._op(ops, "MLP gate and up", F + "GateUp", l, [...this._mat(L + "gateup", d.H, 0, 2 * d.I, lb), b.x, b.act, w[L + "norm2"]], rows(d.I, lb, true));
-        this._op(ops, "MLP down", F + "Down", l, [...this._mat(L + "down", d.I, 0, d.H, lb), b.act, b.x], rows(d.H));
+        this._op(ops, "MLP down", F + "Down", l, [...this._mat(L + "down", d.I, 0, d.H, lb), b.act, b.x], rows(d.H, lb, false, d.I));
       } else {
         this._op(ops, "norms", "rmsnormH", `${l}b`, [b.x, w[L + "norm2"], b.h], 1);
         this._op(ops, "MLP gate and up", mv + "Up", `${l}g`, [...this._mat(L + "gateup", d.H, 0, d.I, lb), b.h, sub(b.gu, 0, d.I * 4)], rows(d.I));
         this._op(ops, "MLP gate and up", mv + "Up", `${l}u`, [...this._mat(L + "gateup", d.H, d.I, d.I, lb), b.h, sub(b.gu, d.I * 4, d.I * 4)], rows(d.I));
         this._op(ops, "MLP gate and up", "siluMul", "", [b.gu, b.act], Math.ceil(d.I / 256));
-        this._op(ops, "MLP down", mv + "Down", l, [...this._mat(L + "down", d.I, 0, d.H, lb), b.act, b.o], rows(d.H));
+        this._op(ops, "MLP down", mv + "Down", l, [...this._mat(L + "down", d.I, 0, d.H, lb), b.act, b.o], rows(d.H, lb, false, d.I));
         this._op(ops, "residual adds", "addH", "o", [b.x, b.o], Math.ceil(d.H / 256));
       }
 
@@ -406,7 +464,7 @@ export class Qwen3GPU {
   }
 
   _prefillSteps(n, capture = false) {
-    return Array.from({ length: n }, (_, i) => ({ head: i === n - 1, capture: capture && i === n - 1 }));
+    return Array.from({ length: n }, (_, i) => ({ head: i === n - 1, capture: capture && i === n - 1, pos: i }));
   }
 
   // ---- Batched prefill ----
@@ -553,7 +611,7 @@ export class Qwen3GPU {
   // GPU timestamps (or the wall clock if the GPU has none), at a given context length.
   async profile({ contextLength = 128, minDispatches = 3000 } = {}) {
     this._kv16 = !!this.options.kv16;
-    const ops = this._steps({ head: true });
+    const ops = this._steps({ head: true, pos: contextLength - 1 });
     const groups = new Map();
     for (const op of ops) {
       if (!groups.has(op.group)) groups.set(op.group, []);
@@ -677,7 +735,9 @@ export class Qwen3GPU {
     while (true) {
       while (pending.length < depth && scheduled < limit) {
         const n = Math.min(batch, limit - scheduled);
-        pending.push(this._submit(Array.from({ length: n }, () => ({ head: true })), P + scheduled, n));
+        // Step i of this batch works on position P + scheduled + i - 1 (and writes the token after it).
+        const first = P + scheduled - 1;
+        pending.push(this._submit(Array.from({ length: n }, (_, i) => ({ head: true, pos: first + i })), P + scheduled, n));
         scheduled += n;
       }
       if (!pending.length) return;

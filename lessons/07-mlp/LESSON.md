@@ -78,7 +78,7 @@ decoded token.
 On the GPU, `gate_proj` and `up_proj` are stacked into one 6,144-row matrix at load time
 (`web/engine/weights.js:11`). One kernel computes gate row n and up row n together, with the RMSNorm folded
 in, and stores only `silu(g) · u` (`gateUpFused` at `web/engine/kernels.js:175`, and the `gateUp` option
-of `matvecSG` at `web/engine/kernels.js:844`). The down projection adds its result straight into the
+of `matvecSG` at `web/engine/kernels.js:874`). The down projection adds its result straight into the
 residual stream. Lesson 12 covers these fusions.
 
 ## 5. Read it, then rebuild it

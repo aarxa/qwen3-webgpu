@@ -8,8 +8,8 @@ import { loadQuantized, loadSafetensors } from "./engine/weights.js";
 import { Qwen3GPU } from "./engine/model.js";
 import { weightBytesPerToken } from "./engine/stats.js";
 import { ladderFor, measure, measurePrefill, NO_CACHE } from "./engine/measure.js";
+import { BASE, BF16_URL, quantDir } from "./models.js";
 
-const MODEL = "/models/Qwen3-0.6B";
 const params = new URLSearchParams(location.search);
 const FORMAT = params.get("format") || "q8";
 const TOKENS = Number(params.get("tokens") || 128);
@@ -17,6 +17,10 @@ const RUNS = Number(params.get("runs") || 3);
 const ONLY_PROFILE = params.has("profile");
 const CONTEXTS = (params.get("ctx") || "128,2000").split(",").map(Number);
 const PREFILL = (params.get("prefill") || "64,256,1024").split(",").map(Number);
+// ?ab: instead of the ladder, alternate the last two rungs (RUNS times each) and profile both, back
+// to back, at each context length in ?ctx. Runs in the same page close together see the same
+// machine, so this measures one rung's gain more tightly than two ladder rows do.
+const AB = params.has("ab");
 
 const out = document.getElementById("log");
 const results = { done: false, format: FORMAT, ladder: [], profiles: [], prefill: [] };
@@ -25,23 +29,30 @@ const log = (s) => { out.textContent += s + "\n"; };
 
 async function main() {
   const gpu = new GPU(await initGPU());
-  const cfg = await (await fetch(`${MODEL}/config.json`)).json();
+  const cfg = await (await fetch(`${BASE}/config.json`)).json();
   const weights = FORMAT === "bf16"
-    ? await loadSafetensors(gpu.device, `${MODEL}/model.safetensors`, cfg)
-    : await loadQuantized(gpu.device, `${MODEL}-${FORMAT}`);
-  const model = await Qwen3GPU.create(gpu, cfg, weights, { maxCtx: 2048, validVocab: 151669 });
+    ? await loadSafetensors(gpu.device, BF16_URL, cfg)
+    : await loadQuantized(gpu.device, quantDir(FORMAT));
+  const sg = params.get("sg");
+  const model = await Qwen3GPU.create(gpu, cfg, weights, { maxCtx: 2048, validVocab: 151669, gpuKind: sg === null ? undefined : sg === "default" ? "" : sg });
   const perToken = weightBytesPerToken(model.d, weights);
   results.bytesPerToken = perToken;
   results.browser = navigator.userAgent.match(/(Chrome|Firefox|Safari)\/[\d.]+/)?.[0] || "";
-  log(`${FORMAT}: ${(perToken / 1e6).toFixed(0)} MB of weights read per token\n`);
+  results.sgSettings = model.gpuKind || "default";
+  log(`${FORMAT}: ${(perToken / 1e6).toFixed(0)} MB of weights read per token; subgroup kernel settings: ${results.sgSettings}\n`);
 
   // A short chat prompt from the answer key; EOS is ignored so every run makes exactly TOKENS tokens.
-  const prompt = (await (await fetch("/golden/chat_haiku.json")).json()).prompt_ids;
+  const prompt = (await (await fetch("../golden/chat_haiku.json")).json()).prompt_ids;
+  if (AB) {
+    results.ab = await alternate(model, prompt);
+    results.done = true;
+    return;
+  }
   log("setup                              tokens/s   prefill ms   implied GB/s   dispatches");
   const row = async (rung, tokens) => {
     const r = await measure(model, prompt, rung.opts, { tokens, runs: RUNS });
     model.setOptions(rung.opts);
-    const dispatches = model._steps({ head: true }).length;
+    const dispatches = model._steps({ head: true, pos: prompt.length }).length; // at the first new token
     const gbs = rung.opts.kvCache ? (r.tokensPerSecond * perToken) / 1e9 : null;
     log(`${rung.name.padEnd(34)} ${r.tokensPerSecond.toFixed(1).padStart(8)}   ${r.prefillMs.toFixed(0).padStart(10)}   ${gbs ? gbs.toFixed(0).padStart(12) : "           –"}   ${String(dispatches).padStart(10)}`);
     return { key: rung.key, name: rung.name, ...r, gbPerSecond: gbs, dispatches };
@@ -91,6 +102,36 @@ async function main() {
     log(`  ${"sum of the parts".padEnd(30)} ${prof.groups.reduce((a, g) => a + g.ms, 0).toFixed(3).padStart(7)} ms`);
   }
   results.done = true;
+}
+
+async function alternate(model, prompt) {
+  const median = (a) => [...a].sort((x, y) => x - y)[Math.floor(a.length / 2)];
+  const rungs = ladderFor(model).slice(-2);
+  const out = { rungs: rungs.map((r) => r.key), tokens: TOKENS, tokensPerSecond: rungs.map(() => []), profiles: [] };
+  log(`alternating "${rungs[0].name}" and "${rungs[1].name}": ${RUNS} runs each of ${TOKENS} new tokens`);
+  for (let i = 0; i < RUNS; i++) {
+    for (const [k, r] of rungs.entries()) {
+      out.tokensPerSecond[k].push((await measure(model, prompt, r.opts, { tokens: TOKENS, runs: 1 })).tokensPerSecond);
+    }
+  }
+  const [a, b] = out.tokensPerSecond.map(median);
+  log(`tokens/s, median: ${a.toFixed(1)} → ${b.toFixed(1)} (${((b / a - 1) * 100).toFixed(1)}%)`);
+  log("\ncontext   whole token (ms)       attention and q/k norm (ms)");
+  for (const ctx of CONTEXTS) {
+    const runs = rungs.map(() => []);
+    for (let i = 0; i < 5; i++) {
+      for (const [k, r] of rungs.entries()) {
+        model.setOptions({ ...r.opts, kv16: true });
+        runs[k].push(await model.profile({ contextLength: ctx }));
+      }
+    }
+    out.profiles.push({ contextLength: ctx, kv16: true, runs });
+    const step = runs.map((rs) => median(rs.map((p) => p.stepMs)));
+    const attn = runs.map((rs) => median(rs.map((p) => p.groups
+      .filter((g) => g.group === "attention" || g.group.startsWith("q/k norm")).reduce((s, g) => s + g.ms, 0))));
+    log(`${String(ctx).padStart(7)}   ${step[0].toFixed(3)} → ${step[1].toFixed(3)}          ${attn[0].toFixed(3)} → ${attn[1].toFixed(3)}`);
+  }
+  return out;
 }
 
 main().catch((e) => { log(`ERROR: ${e.stack || e}`); results.error = String(e.stack || e); results.done = true; });

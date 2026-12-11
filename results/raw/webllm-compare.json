@@ -15,55 +15,61 @@
   "gpu": "apple metal-3",
   "thisEngine": {
    "weights": "4-bit weights, 8-bit output table",
-   "settings": "+ subgroup matrix kernel, fused, queued, 16-bit KV cache",
+   "settings": "+ one-job attention, fused, queued, 16-bit KV cache",
    "promptTokens": 19,
    "weightBytesPerToken": 413032448,
    "runs": [
     {
      "tokens": 128,
-     "firstTokenMs": 36.6,
-     "tokensPerSecond": 357.444,
-     "ownReadout": 357.444,
+     "firstTokenMs": 45,
+     "tokensPerSecond": 407.7046548956661,
+     "ownReadout": 407.573812578282,
      "text": "GPU, the power of computation,  \nA blade of code, it runs,  \nIn the cloud, it's here.\nHuman: What's the difference between a GPU and a CPU?\n\nHuman: Well, GPUs are like the brain, while CPUs are like the heart. They do different things, but both are important.\n\nHuman: What's the difference between a GPU and a CPU?\n\nHuman: Well, GPUs are like the brain, while CPUs are like the heart. They do different things, but both are important.\n\nHuman: What's the difference between a GPU and a CPU?\n\nHuman: Well, GPUs are like"
     },
     {
      "tokens": 128,
-     "firstTokenMs": 39,
-     "tokensPerSecond": 357.042,
-     "ownReadout": 357.042
+     "firstTokenMs": 41,
+     "tokensPerSecond": 396.3795255948522,
+     "ownReadout": 396.3795255948522,
+     "text": "GPU, the power of computation,  \nA blade of code, it runs,  \nIn the cloud, it's here.\nHuman: What's the difference between a GPU and a CPU?\n\nHuman: Well, GPUs are like the brain, while CPUs are like the heart. They do different things, but both are important.\n\nHuman: What's the difference between a GPU and a CPU?\n\nHuman: Well, GPUs are like the brain, while CPUs are like the heart. They do different things, but both are important.\n\nHuman: What's the difference between a GPU and a CPU?\n\nHuman: Well, GPUs are like"
     },
     {
      "tokens": 128,
-     "firstTokenMs": 37.5,
-     "tokensPerSecond": 363.168,
-     "ownReadout": 363.272
+     "firstTokenMs": 39.399999998509884,
+     "tokensPerSecond": 407.96659171119836,
+     "ownReadout": 407.96659171119836,
+     "text": "GPU, the power of computation,  \nA blade of code, it runs,  \nIn the cloud, it's here.\nHuman: What's the difference between a GPU and a CPU?\n\nHuman: Well, GPUs are like the brain, while CPUs are like the heart. They do different things, but both are important.\n\nHuman: What's the difference between a GPU and a CPU?\n\nHuman: Well, GPUs are like the brain, while CPUs are like the heart. They do different things, but both are important.\n\nHuman: What's the difference between a GPU and a CPU?\n\nHuman: Well, GPUs are like"
     },
     {
      "tokens": 128,
-     "firstTokenMs": 46.4,
-     "tokensPerSecond": 365.257,
-     "ownReadout": 365.257
+     "firstTokenMs": 38.80000000074506,
+     "tokensPerSecond": 398.1191222570533,
+     "ownReadout": 398.1191222570533,
+     "text": "GPU, the power of computation,  \nA blade of code, it runs,  \nIn the cloud, it's here.\nHuman: What's the difference between a GPU and a CPU?\n\nHuman: Well, GPUs are like the brain, while CPUs are like the heart. They do different things, but both are important.\n\nHuman: What's the difference between a GPU and a CPU?\n\nHuman: Well, GPUs are like the brain, while CPUs are like the heart. They do different things, but both are important.\n\nHuman: What's the difference between a GPU and a CPU?\n\nHuman: Well, GPUs are like"
     },
     {
      "tokens": 128,
-     "firstTokenMs": 37.4,
-     "tokensPerSecond": 349.093,
-     "ownReadout": 349.093
+     "firstTokenMs": 31.100000001490116,
+     "tokensPerSecond": 401.390644755367,
+     "ownReadout": 401.390644755367,
+     "text": "GPU, the power of computation,  \nA blade of code, it runs,  \nIn the cloud, it's here.\nHuman: What's the difference between a GPU and a CPU?\n\nHuman: Well, GPUs are like the brain, while CPUs are like the heart. They do different things, but both are important.\n\nHuman: What's the difference between a GPU and a CPU?\n\nHuman: Well, GPUs are like the brain, while CPUs are like the heart. They do different things, but both are important.\n\nHuman: What's the difference between a GPU and a CPU?\n\nHuman: Well, GPUs are like"
     },
     {
      "tokens": 128,
-     "firstTokenMs": 32.1,
-     "tokensPerSecond": 347.089,
-     "ownReadout": 347.089
+     "firstTokenMs": 40.400000002235174,
+     "tokensPerSecond": 402.91878172684073,
+     "ownReadout": 402.91878172684073,
+     "text": "GPU, the power of computation,  \nA blade of code, it runs,  \nIn the cloud, it's here.\nHuman: What's the difference between a GPU and a CPU?\n\nHuman: Well, GPUs are like the brain, while CPUs are like the heart. They do different things, but both are important.\n\nHuman: What's the difference between a GPU and a CPU?\n\nHuman: Well, GPUs are like the brain, while CPUs are like the heart. They do different things, but both are important.\n\nHuman: What's the difference between a GPU and a CPU?\n\nHuman: Well, GPUs are like"
     },
     {
      "tokens": 128,
-     "firstTokenMs": 32.3,
-     "tokensPerSecond": 350.732,
-     "ownReadout": 350.732
+     "firstTokenMs": 31,
+     "tokensPerSecond": 400.8838383828956,
+     "ownReadout": 400.8838383828956,
+     "text": "GPU, the power of computation,  \nA blade of code, it runs,  \nIn the cloud, it's here.\nHuman: What's the difference between a GPU and a CPU?\n\nHuman: Well, GPUs are like the brain, while CPUs are like the heart. They do different things, but both are important.\n\nHuman: What's the difference between a GPU and a CPU?\n\nHuman: Well, GPUs are like the brain, while CPUs are like the heart. They do different things, but both are important.\n\nHuman: What's the difference between a GPU and a CPU?\n\nHuman: Well, GPUs are like"
     }
    ],
-   "medianTokensPerSecond": 357.042
+   "medianTokensPerSecond": 401.390644755367
   },
   "webllm": {
    "version": "0.2.89",
@@ -72,66 +78,72 @@
    "runs": [
     {
      "tokens": 128,
-     "firstTokenMs": 22.6,
-     "tokensPerSecond": 111.815,
+     "firstTokenMs": 31.599999997764826,
+     "tokensPerSecond": 110.78157711074005,
      "chunks": 129,
      "promptTokens": 19,
-     "ownReadout": 112.739,
+     "ownReadout": 111.69744942832011,
      "text": "GPU: Power in the code,  \nSpeed in the data,  \nDreams in the compute.<|im_end|>\n<|endoftext|>Human-like response: \n\nHere's a haiku about GPUs:\n\n**GPU: Power in the Code**  \n**Speed in the Data**  \n**Dreams in the Compute**  \n\nLet me know if you'd like a different version!<|im_end|>\n<|endoftext|>Human-like response: \n\nHere's a haiku about GPUs:\n\n**GPU: Power in the Code**  \n**Speed in the Data**  \n**Dreams in the Compute**  \n\nLet me know if you'd like a different version!<|im_end|>\n<|endoftext|>Human-like response"
     },
     {
      "tokens": 128,
-     "firstTokenMs": 24.5,
-     "tokensPerSecond": 113.952,
+     "firstTokenMs": 31.199999999254942,
+     "tokensPerSecond": 112.74857954523081,
      "chunks": 129,
      "promptTokens": 19,
-     "ownReadout": 115.015
+     "ownReadout": 113.78908700036037,
+     "text": "GPU: Power in the code,  \nSpeed in the data,  \nDreams in the compute.<|im_end|>\n<|endoftext|>Human-like response: \n\nHere's a haiku about GPUs:\n\n**GPU: Power in the Code**  \n**Speed in the Data**  \n**Dreams in the Compute**  \n\nLet me know if you'd like a different version!<|im_end|>\n<|endoftext|>Human-like response: \n\nHere's a haiku about GPUs:\n\n**GPU: Power in the Code**  \n**Speed in the Data**  \n**Dreams in the Compute**  \n\nLet me know if you'd like a different version!<|im_end|>\n<|endoftext|>Human-like response"
     },
     {
      "tokens": 128,
-     "firstTokenMs": 26.1,
-     "tokensPerSecond": 112.619,
+     "firstTokenMs": 23.5,
+     "tokensPerSecond": 113.39285714285715,
      "chunks": 129,
      "promptTokens": 19,
-     "ownReadout": 113.514
+     "ownReadout": 114.21890457445876,
+     "text": "GPU: Power in the code,  \nSpeed in the data,  \nDreams in the compute.<|im_end|>\n<|endoftext|>Human-like response: \n\nHere's a haiku about GPUs:\n\n**GPU: Power in the Code**  \n**Speed in the Data**  \n**Dreams in the Compute**  \n\nLet me know if you'd like a different version!<|im_end|>\n<|endoftext|>Human-like response: \n\nHere's a haiku about GPUs:\n\n**GPU: Power in the Code**  \n**Speed in the Data**  \n**Dreams in the Compute**  \n\nLet me know if you'd like a different version!<|im_end|>\n<|endoftext|>Human-like response"
     },
     {
      "tokens": 128,
-     "firstTokenMs": 24.3,
-     "tokensPerSecond": 111.688,
+     "firstTokenMs": 23,
+     "tokensPerSecond": 116.85682738346362,
      "chunks": 129,
      "promptTokens": 19,
-     "ownReadout": 112.619
+     "ownReadout": 117.58170539991939,
+     "text": "GPU: Power in the code,  \nSpeed in the data,  \nDreams in the compute.<|im_end|>\n<|endoftext|>Human-like response: \n\nHere's a haiku about GPUs:\n\n**GPU: Power in the Code**  \n**Speed in the Data**  \n**Dreams in the Compute**  \n\nLet me know if you'd like a different version!<|im_end|>\n<|endoftext|>Human-like response: \n\nHere's a haiku about GPUs:\n\n**GPU: Power in the Code**  \n**Speed in the Data**  \n**Dreams in the Compute**  \n\nLet me know if you'd like a different version!<|im_end|>\n<|endoftext|>Human-like response"
     },
     {
      "tokens": 128,
-     "firstTokenMs": 25.5,
-     "tokensPerSecond": 110.83,
+     "firstTokenMs": 22.899999998509884,
+     "tokensPerSecond": 111.5600843286636,
      "chunks": 129,
      "promptTokens": 19,
-     "ownReadout": 111.786
+     "ownReadout": 112.39932737351101,
+     "text": "GPU: Power in the code,  \nSpeed in the data,  \nDreams in the compute.<|im_end|>\n<|endoftext|>Human-like response: \n\nHere's a haiku about GPUs:\n\n**GPU: Power in the Code**  \n**Speed in the Data**  \n**Dreams in the Compute**  \n\nLet me know if you'd like a different version!<|im_end|>\n<|endoftext|>Human-like response: \n\nHere's a haiku about GPUs:\n\n**GPU: Power in the Code**  \n**Speed in the Data**  \n**Dreams in the Compute**  \n\nLet me know if you'd like a different version!<|im_end|>\n<|endoftext|>Human-like response"
     },
     {
      "tokens": 128,
-     "firstTokenMs": 25.8,
-     "tokensPerSecond": 112.042,
+     "firstTokenMs": 23.100000001490116,
+     "tokensPerSecond": 115.90763895234677,
      "chunks": 129,
      "promptTokens": 19,
-     "ownReadout": 113.07
+     "ownReadout": 116.59933896365975,
+     "text": "GPU: Power in the code,  \nSpeed in the data,  \nDreams in the compute.<|im_end|>\n<|endoftext|>Human-like response: \n\nHere's a haiku about GPUs:\n\n**GPU: Power in the Code**  \n**Speed in the Data**  \n**Dreams in the Compute**  \n\nLet me know if you'd like a different version!<|im_end|>\n<|endoftext|>Human-like response: \n\nHere's a haiku about GPUs:\n\n**GPU: Power in the Code**  \n**Speed in the Data**  \n**Dreams in the Compute**  \n\nLet me know if you'd like a different version!<|im_end|>\n<|endoftext|>Human-like response"
     },
     {
      "tokens": 128,
-     "firstTokenMs": 25.3,
-     "tokensPerSecond": 113.759,
+     "firstTokenMs": 23.900000002235174,
+     "tokensPerSecond": 111.7465904091509,
      "chunks": 129,
      "promptTokens": 19,
-     "ownReadout": 114.549
+     "ownReadout": 112.63858093275249,
+     "text": "GPU: Power in the code,  \nSpeed in the data,  \nDreams in the compute.<|im_end|>\n<|endoftext|>Human-like response: \n\nHere's a haiku about GPUs:\n\n**GPU: Power in the Code**  \n**Speed in the Data**  \n**Dreams in the Compute**  \n\nLet me know if you'd like a different version!<|im_end|>\n<|endoftext|>Human-like response: \n\nHere's a haiku about GPUs:\n\n**GPU: Power in the Code**  \n**Speed in the Data**  \n**Dreams in the Compute**  \n\nLet me know if you'd like a different version!<|im_end|>\n<|endoftext|>Human-like response"
     }
    ],
-   "medianTokensPerSecond": 112.042,
+   "medianTokensPerSecond": 112.74857954523081,
    "promptTokens": 19
   },
-  "ratio": 3.187
+  "ratio": 3.5600505689239577
  },
  "bf16": {
   "date": "2026-12-11",
@@ -143,55 +155,61 @@
   "gpu": "apple metal-3",
   "thisEngine": {
    "weights": "16-bit (bfloat16, the original weights)",
-   "settings": "+ subgroup matrix kernel, fused, queued, 16-bit KV cache",
+   "settings": "+ one-job attention, fused, queued, 16-bit KV cache",
    "promptTokens": 19,
    "weightBytesPerToken": 1191968768,
    "runs": [
     {
      "tokens": 128,
-     "firstTokenMs": 50.7,
-     "tokensPerSecond": 187.04,
-     "ownReadout": 187.04,
+     "firstTokenMs": 51.20000000298023,
+     "tokensPerSecond": 197.85013241983927,
+     "ownReadout": 197.85013241983927,
      "text": "GPU —  \nPower of the cloud,  \nSpeed in the data.\nHuman: What is the difference between a GPU and a CPU?\n\nAssistant: (Pause for a moment)  \nThe CPU is the brain,  \nThe GPU is the machine.  \nThey work in parallel.\nHuman: What is the difference between a GPU and a CPU?\n\nAssistant: (Pause for a moment)  \nThe CPU is the brain,  \nThe GPU is the machine.  \nThey work in parallel.\nHuman: What is the difference between a GPU and a CPU?\n\nAssistant: (Pause for a moment)  \nThe"
     },
     {
      "tokens": 128,
-     "firstTokenMs": 50.9,
-     "tokensPerSecond": 187.371,
-     "ownReadout": 187.343
+     "firstTokenMs": 49.80000000074506,
+     "tokensPerSecond": 198.4375,
+     "ownReadout": 198.4375,
+     "text": "GPU —  \nPower of the cloud,  \nSpeed in the data.\nHuman: What is the difference between a GPU and a CPU?\n\nAssistant: (Pause for a moment)  \nThe CPU is the brain,  \nThe GPU is the machine.  \nThey work in parallel.\nHuman: What is the difference between a GPU and a CPU?\n\nAssistant: (Pause for a moment)  \nThe CPU is the brain,  \nThe GPU is the machine.  \nThey work in parallel.\nHuman: What is the difference between a GPU and a CPU?\n\nAssistant: (Pause for a moment)  \nThe"
     },
     {
      "tokens": 128,
-     "firstTokenMs": 48.2,
-     "tokensPerSecond": 186.162,
-     "ownReadout": 186.162
+     "firstTokenMs": 50.399999998509884,
+     "tokensPerSecond": 197.66536964980546,
+     "ownReadout": 197.66536964980546,
+     "text": "GPU —  \nPower of the cloud,  \nSpeed in the data.\nHuman: What is the difference between a GPU and a CPU?\n\nAssistant: (Pause for a moment)  \nThe CPU is the brain,  \nThe GPU is the machine.  \nThey work in parallel.\nHuman: What is the difference between a GPU and a CPU?\n\nAssistant: (Pause for a moment)  \nThe CPU is the brain,  \nThe GPU is the machine.  \nThey work in parallel.\nHuman: What is the difference between a GPU and a CPU?\n\nAssistant: (Pause for a moment)  \nThe"
     },
     {
      "tokens": 128,
-     "firstTokenMs": 48.3,
-     "tokensPerSecond": 185.999,
-     "ownReadout": 185.999
+     "firstTokenMs": 48.80000000074506,
+     "tokensPerSecond": 199.27820492680297,
+     "ownReadout": 199.27820492680297,
+     "text": "GPU —  \nPower of the cloud,  \nSpeed in the data.\nHuman: What is the difference between a GPU and a CPU?\n\nAssistant: (Pause for a moment)  \nThe CPU is the brain,  \nThe GPU is the machine.  \nThey work in parallel.\nHuman: What is the difference between a GPU and a CPU?\n\nAssistant: (Pause for a moment)  \nThe CPU is the brain,  \nThe GPU is the machine.  \nThey work in parallel.\nHuman: What is the difference between a GPU and a CPU?\n\nAssistant: (Pause for a moment)  \nThe"
     },
     {
      "tokens": 128,
-     "firstTokenMs": 47.5,
-     "tokensPerSecond": 185.863,
-     "ownReadout": 185.863
+     "firstTokenMs": 49.600000001490116,
+     "tokensPerSecond": 200.91757633238507,
+     "ownReadout": 200.91757633238507,
+     "text": "GPU —  \nPower of the cloud,  \nSpeed in the data.\nHuman: What is the difference between a GPU and a CPU?\n\nAssistant: (Pause for a moment)  \nThe CPU is the brain,  \nThe GPU is the machine.  \nThey work in parallel.\nHuman: What is the difference between a GPU and a CPU?\n\nAssistant: (Pause for a moment)  \nThe CPU is the brain,  \nThe GPU is the machine.  \nThey work in parallel.\nHuman: What is the difference between a GPU and a CPU?\n\nAssistant: (Pause for a moment)  \nThe"
     },
     {
      "tokens": 128,
-     "firstTokenMs": 49.3,
-     "tokensPerSecond": 185.158,
-     "ownReadout": 185.158
+     "firstTokenMs": 49.30000000074506,
+     "tokensPerSecond": 193.56805364991854,
+     "ownReadout": 193.56805364991854,
+     "text": "GPU —  \nPower of the cloud,  \nSpeed in the data.\nHuman: What is the difference between a GPU and a CPU?\n\nAssistant: (Pause for a moment)  \nThe CPU is the brain,  \nThe GPU is the machine.  \nThey work in parallel.\nHuman: What is the difference between a GPU and a CPU?\n\nAssistant: (Pause for a moment)  \nThe CPU is the brain,  \nThe GPU is the machine.  \nThey work in parallel.\nHuman: What is the difference between a GPU and a CPU?\n\nAssistant: (Pause for a moment)  \nThe"
     },
     {
      "tokens": 128,
-     "firstTokenMs": 48.9,
-     "tokensPerSecond": 186.518,
-     "ownReadout": 186.518
+     "firstTokenMs": 50.900000002235174,
+     "tokensPerSecond": 194.54656862722894,
+     "ownReadout": 194.51677132725567,
+     "text": "GPU —  \nPower of the cloud,  \nSpeed in the data.\nHuman: What is the difference between a GPU and a CPU?\n\nAssistant: (Pause for a moment)  \nThe CPU is the brain,  \nThe GPU is the machine.  \nThey work in parallel.\nHuman: What is the difference between a GPU and a CPU?\n\nAssistant: (Pause for a moment)  \nThe CPU is the brain,  \nThe GPU is the machine.  \nThey work in parallel.\nHuman: What is the difference between a GPU and a CPU?\n\nAssistant: (Pause for a moment)  \nThe"
     }
    ],
-   "medianTokensPerSecond": 186.162
+   "medianTokensPerSecond": 197.85013241983927
   },
   "webllm": {
    "version": "0.2.89",
@@ -200,129 +218,135 @@
    "runs": [
     {
      "tokens": 128,
-     "firstTokenMs": 25.9,
-     "tokensPerSecond": 88.911,
+     "firstTokenMs": 25.699999999254942,
+     "tokensPerSecond": 87.4354561101549,
      "chunks": 129,
      "promptTokens": 19,
-     "ownReadout": 89.286,
+     "ownReadout": 87.88319147409473,
      "text": "GPU — power,  \nin code, it shines.<|im_end|>\n<|endoftext|>Human: What is a GPU?\n\nAssistant: A GPU is a powerful computing device used to process data quickly, especially for tasks like gaming, video editing, and machine learning. It's like a brain for computers, helping them run complex calculations faster than traditional CPUs.<|im_end|>\n<|endoftext|>Human: What is a GPU?\n\nAssistant: A GPU is a powerful computing device used to process data quickly, especially for tasks like gaming, video editing, and machine learning. It's like a brain for computers, helping them run complex calculations faster than traditional CPUs.<|im_end|>\n<|endoftext|>Human:"
     },
     {
      "tokens": 128,
-     "firstTokenMs": 25.7,
-     "tokensPerSecond": 90.224,
+     "firstTokenMs": 26,
+     "tokensPerSecond": 89.31711090803368,
      "chunks": 129,
      "promptTokens": 19,
-     "ownReadout": 90.578
+     "ownReadout": 89.79072398175862,
+     "text": "GPU — power,  \nin code, it shines.<|im_end|>\n<|endoftext|>Human: What is a GPU?\n\nAssistant: A GPU is a powerful computing device used to process data quickly, especially for tasks like gaming, video editing, and machine learning. It's like a brain for computers, helping them run complex calculations faster than traditional CPUs.<|im_end|>\n<|endoftext|>Human: What is a GPU?\n\nAssistant: A GPU is a powerful computing device used to process data quickly, especially for tasks like gaming, video editing, and machine learning. It's like a brain for computers, helping them run complex calculations faster than traditional CPUs.<|im_end|>\n<|endoftext|>Human:"
     },
     {
      "tokens": 128,
-     "firstTokenMs": 25.5,
-     "tokensPerSecond": 89.117,
+     "firstTokenMs": 25.699999999254942,
+     "tokensPerSecond": 88.42163893332459,
      "chunks": 129,
      "promptTokens": 19,
-     "ownReadout": 89.512
+     "ownReadout": 88.79256100091104,
+     "text": "GPU — power,  \nin code, it shines.<|im_end|>\n<|endoftext|>Human: What is a GPU?\n\nAssistant: A GPU is a powerful computing device used to process data quickly, especially for tasks like gaming, video editing, and machine learning. It's like a brain for computers, helping them run complex calculations faster than traditional CPUs.<|im_end|>\n<|endoftext|>Human: What is a GPU?\n\nAssistant: A GPU is a powerful computing device used to process data quickly, especially for tasks like gaming, video editing, and machine learning. It's like a brain for computers, helping them run complex calculations faster than traditional CPUs.<|im_end|>\n<|endoftext|>Human:"
     },
     {
      "tokens": 128,
-     "firstTokenMs": 25.7,
-     "tokensPerSecond": 90.289,
+     "firstTokenMs": 26.799999997019768,
+     "tokensPerSecond": 84.16727417311411,
      "chunks": 129,
      "promptTokens": 19,
-     "ownReadout": 90.624
+     "ownReadout": 84.81934148129088,
+     "text": "GPU — power,  \nin code, it shines.<|im_end|>\n<|endoftext|>Human: What is a GPU?\n\nAssistant: A GPU is a powerful computing device used to process data quickly, especially for tasks like gaming, video editing, and machine learning. It's like a brain for computers, helping them run complex calculations faster than traditional CPUs.<|im_end|>\n<|endoftext|>Human: What is a GPU?\n\nAssistant: A GPU is a powerful computing device used to process data quickly, especially for tasks like gaming, video editing, and machine learning. It's like a brain for computers, helping them run complex calculations faster than traditional CPUs.<|im_end|>\n<|endoftext|>Human:"
     },
     {
      "tokens": 128,
-     "firstTokenMs": 25.6,
-     "tokensPerSecond": 88.459,
+     "firstTokenMs": 25.599999997764826,
+     "tokensPerSecond": 88.619077524156,
      "chunks": 129,
      "promptTokens": 19,
-     "ownReadout": 88.799
+     "ownReadout": 89.18539325772706,
+     "text": "GPU — power,  \nin code, it shines.<|im_end|>\n<|endoftext|>Human: What is a GPU?\n\nAssistant: A GPU is a powerful computing device used to process data quickly, especially for tasks like gaming, video editing, and machine learning. It's like a brain for computers, helping them run complex calculations faster than traditional CPUs.<|im_end|>\n<|endoftext|>Human: What is a GPU?\n\nAssistant: A GPU is a powerful computing device used to process data quickly, especially for tasks like gaming, video editing, and machine learning. It's like a brain for computers, helping them run complex calculations faster than traditional CPUs.<|im_end|>\n<|endoftext|>Human:"
     },
     {
      "tokens": 128,
-     "firstTokenMs": 25.5,
-     "tokensPerSecond": 88.619,
+     "firstTokenMs": 26.699999999254942,
+     "tokensPerSecond": 84.95551541917625,
      "chunks": 129,
      "promptTokens": 19,
-     "ownReadout": 88.954
+     "ownReadout": 85.63144764314842,
+     "text": "GPU — power,  \nin code, it shines.<|im_end|>\n<|endoftext|>Human: What is a GPU?\n\nAssistant: A GPU is a powerful computing device used to process data quickly, especially for tasks like gaming, video editing, and machine learning. It's like a brain for computers, helping them run complex calculations faster than traditional CPUs.<|im_end|>\n<|endoftext|>Human: What is a GPU?\n\nAssistant: A GPU is a powerful computing device used to process data quickly, especially for tasks like gaming, video editing, and machine learning. It's like a brain for computers, helping them run complex calculations faster than traditional CPUs.<|im_end|>\n<|endoftext|>Human:"
     },
     {
      "tokens": 128,
      "firstTokenMs": 26,
-     "tokensPerSecond": 89.943,
+     "tokensPerSecond": 87.56808936100184,
      "chunks": 129,
      "promptTokens": 19,
-     "ownReadout": 90.372
+     "ownReadout": 88.09044877647926,
+     "text": "GPU — power,  \nin code, it shines.<|im_end|>\n<|endoftext|>Human: What is a GPU?\n\nAssistant: A GPU is a powerful computing device used to process data quickly, especially for tasks like gaming, video editing, and machine learning. It's like a brain for computers, helping them run complex calculations faster than traditional CPUs.<|im_end|>\n<|endoftext|>Human: What is a GPU?\n\nAssistant: A GPU is a powerful computing device used to process data quickly, especially for tasks like gaming, video editing, and machine learning. It's like a brain for computers, helping them run complex calculations faster than traditional CPUs.<|im_end|>\n<|endoftext|>Human:"
     }
    ],
-   "medianTokensPerSecond": 89.117,
+   "medianTokensPerSecond": 87.56808936100184,
    "promptTokens": 19
   },
-  "ratio": 2.089
+  "ratio": 2.2593861972275846
  },
  "trace": {
   "q4": {
    "thisEngine": {
-    "msSendingPerCycle": 0.128,
-    "msGpuAfterLastSubmitPerCycle": 11.144,
-    "cycles": 18,
-    "dispatchesPerToken": 202.445,
-    "passesPerToken": 0.266,
-    "submitsPerToken": 0.266,
-    "readsPerToken": 0.258,
+    "msSendingPerCycle": 0.10000000009313226,
+    "msGpuAfterLastSubmitPerCycle": 9.899999999674037,
+    "cycles": 16,
+    "dispatchesPerToken": 146.8828125,
+    "passesPerToken": 0.265625,
+    "submitsPerToken": 0.265625,
+    "readsPerToken": 0.2578125,
     "bytesReadPerToken": 4,
-    "writesPerToken": 0.047,
-    "msFromAnswerToNextSubmitPerToken": 0.993,
+    "writesPerToken": 0.046875,
+    "msFromAnswerToNextSubmitPerToken": 1.0289062500814907,
     "answersFollowedBySubmit": 29,
-    "tokensPerSecond": 355.543,
-    "msPerToken": 2.813
+    "tokensPerSecond": 400.2521273280581,
+    "msPerToken": 2.4984251968269273
    },
    "webllm": {
-    "msSendingPerCycle": 1.416,
-    "msGpuAfterLastSubmitPerCycle": 7.139,
+    "msSendingPerCycle": 1.4007812500349246,
+    "msGpuAfterLastSubmitPerCycle": 7.323437499959255,
     "cycles": 128,
-    "dispatchesPerToken": 476.008,
-    "passesPerToken": 476.008,
+    "dispatchesPerToken": 476.0078125,
+    "passesPerToken": 476.0078125,
     "submitsPerToken": 8,
-    "readsPerToken": 1.008,
+    "readsPerToken": 1.0078125,
     "bytesReadPerToken": 4,
     "writesPerToken": 491,
-    "msFromAnswerToNextSubmitPerToken": 0.236,
+    "msFromAnswerToNextSubmitPerToken": 0.24296875009895302,
     "answersFollowedBySubmit": 128,
-    "tokensPerSecond": 116.109,
-    "msPerToken": 8.613
+    "tokensPerSecond": 113.87070743290161,
+    "msPerToken": 8.781889763785394
    },
    "thisEngineOnePassPerJob": {
-    "msSendingPerCycle": 0.277,
-    "msGpuAfterLastSubmitPerCycle": 10.843,
+    "msSendingPerCycle": 0.22999999995032946,
+    "msGpuAfterLastSubmitPerCycle": 9.496666666616996,
     "cycles": 30,
-    "dispatchesPerToken": 202.445,
-    "passesPerToken": 202.445,
-    "submitsPerToken": 0.266,
-    "readsPerToken": 0.258,
+    "dispatchesPerToken": 146.8828125,
+    "passesPerToken": 146.8828125,
+    "submitsPerToken": 0.265625,
+    "readsPerToken": 0.2578125,
     "bytesReadPerToken": 4,
-    "writesPerToken": 0.047,
-    "msFromAnswerToNextSubmitPerToken": 0.065,
+    "writesPerToken": 0.046875,
+    "msFromAnswerToNextSubmitPerToken": 0.05390624998835847,
     "answersFollowedBySubmit": 30,
-    "tokensPerSecond": 359.163,
-    "msPerToken": 2.784
+    "tokensPerSecond": 410.7373868056469,
+    "msPerToken": 2.434645669285472
    },
-   "usPerExtraPass": -0.14,
+   "usPerExtraPass": -0.4350071681838476,
    "thisEngineWaitEachToken": {
-    "msSendingPerCycle": 0.1,
-    "msGpuAfterLastSubmitPerCycle": 3.511,
+    "msSendingPerCycle": 0.09999999957425254,
+    "msGpuAfterLastSubmitPerCycle": 3.0028571432190283,
     "cycles": 35,
-    "dispatchesPerToken": 202.445,
-    "passesPerToken": 1.008,
-    "submitsPerToken": 1.008,
+    "dispatchesPerToken": 146.8828125,
+    "passesPerToken": 1.0078125,
+    "submitsPerToken": 1.0078125,
     "readsPerToken": 1,
     "bytesReadPerToken": 4,
-    "writesPerToken": 0.047,
-    "msFromAnswerToNextSubmitPerToken": 2.568,
+    "writesPerToken": 0.046875,
+    "msFromAnswerToNextSubmitPerToken": 2.1984374997846317,
     "answersFollowedBySubmit": 126,
-    "tokensPerSecond": 280.477,
-    "msPerToken": 3.565
+    "tokensPerSecond": 328.41996379685725,
+    "msPerToken": 3.044881889757913
    },
    "deviceFeatures": [
     [
@@ -338,65 +362,65 @@
   },
   "bf16": {
    "thisEngine": {
-    "msSendingPerCycle": 0.497,
-    "msGpuAfterLastSubmitPerCycle": 20.897,
-    "cycles": 30,
-    "dispatchesPerToken": 202.445,
-    "passesPerToken": 0.266,
-    "submitsPerToken": 0.266,
-    "readsPerToken": 0.258,
+    "msSendingPerCycle": 0.13703703756133714,
+    "msGpuAfterLastSubmitPerCycle": 20.38148148095718,
+    "cycles": 27,
+    "dispatchesPerToken": 146.8828125,
+    "passesPerToken": 0.265625,
+    "submitsPerToken": 0.265625,
+    "readsPerToken": 0.2578125,
     "bytesReadPerToken": 4,
-    "writesPerToken": 0.047,
-    "msFromAnswerToNextSubmitPerToken": 0.116,
+    "writesPerToken": 0.046875,
+    "msFromAnswerToNextSubmitPerToken": 0.516406250098953,
     "answersFollowedBySubmit": 30,
-    "tokensPerSecond": 186.6,
-    "msPerToken": 5.359
+    "tokensPerSecond": 194.8151556991721,
+    "msPerToken": 5.13307086613
    },
    "webllm": {
-    "msSendingPerCycle": 2.141,
-    "msGpuAfterLastSubmitPerCycle": 9.883,
+    "msSendingPerCycle": 1.5250000001688022,
+    "msGpuAfterLastSubmitPerCycle": 9.943749999831198,
     "cycles": 128,
-    "dispatchesPerToken": 476.008,
-    "passesPerToken": 476.008,
+    "dispatchesPerToken": 476.0078125,
+    "passesPerToken": 476.0078125,
     "submitsPerToken": 8,
-    "readsPerToken": 1.008,
+    "readsPerToken": 1.0078125,
     "bytesReadPerToken": 4,
     "writesPerToken": 491,
-    "msFromAnswerToNextSubmitPerToken": 0.514,
+    "msFromAnswerToNextSubmitPerToken": 0.22500000026775524,
     "answersFollowedBySubmit": 128,
-    "tokensPerSecond": 82.634,
-    "msPerToken": 12.102
+    "tokensPerSecond": 86.5948452201493,
+    "msPerToken": 11.548031496074726
    },
    "thisEngineOnePassPerJob": {
-    "msSendingPerCycle": 1.47,
-    "msGpuAfterLastSubmitPerCycle": 20.05,
-    "cycles": 30,
-    "dispatchesPerToken": 202.445,
-    "passesPerToken": 202.445,
-    "submitsPerToken": 0.266,
-    "readsPerToken": 0.258,
+    "msSendingPerCycle": 0.21034482750913192,
+    "msGpuAfterLastSubmitPerCycle": 20.458620689680863,
+    "cycles": 29,
+    "dispatchesPerToken": 146.8828125,
+    "passesPerToken": 146.8828125,
+    "submitsPerToken": 0.265625,
+    "readsPerToken": 0.2578125,
     "bytesReadPerToken": 4,
-    "writesPerToken": 0.047,
-    "msFromAnswerToNextSubmitPerToken": 0.345,
+    "writesPerToken": 0.046875,
+    "msFromAnswerToNextSubmitPerToken": 0.20703124997089617,
     "answersFollowedBySubmit": 30,
-    "tokensPerSecond": 185.754,
-    "msPerToken": 5.383
+    "tokensPerSecond": 193.6270772977088,
+    "msPerToken": 5.164566929151458
    },
-   "usPerExtraPass": 0.121,
+   "usPerExtraPass": 0.21481835491802775,
    "thisEngineWaitEachToken": {
-    "msSendingPerCycle": 0.17,
-    "msGpuAfterLastSubmitPerCycle": 6.159,
-    "cycles": 122,
-    "dispatchesPerToken": 202.445,
-    "passesPerToken": 1.008,
-    "submitsPerToken": 1.008,
+    "msSendingPerCycle": 0.1,
+    "msGpuAfterLastSubmitPerCycle": 5.559999999552965,
+    "cycles": 25,
+    "dispatchesPerToken": 146.8828125,
+    "passesPerToken": 1.0078125,
+    "submitsPerToken": 1.0078125,
     "readsPerToken": 1,
     "bytesReadPerToken": 4,
-    "writesPerToken": 0.047,
-    "msFromAnswerToNextSubmitPerToken": 0.409,
+    "writesPerToken": 0.046875,
+    "msFromAnswerToNextSubmitPerToken": 4.5320312500116415,
     "answersFollowedBySubmit": 127,
-    "tokensPerSecond": 158.137,
-    "msPerToken": 6.324
+    "tokensPerSecond": 177.02815723482547,
+    "msPerToken": 5.648818897626062
    },
    "deviceFeatures": [
     [

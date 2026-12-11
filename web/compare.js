@@ -12,9 +12,9 @@ import { Qwen3GPU } from "./engine/model.js";
 import { weightBytesPerToken } from "./engine/stats.js";
 import { ladderFor } from "./engine/measure.js";
 import { Tokenizer } from "./engine/tokenizer.js";
+import { BASE, BF16_URL, quantDir } from "./models.js";
 
 const WEBLLM_VERSION = "0.2.89";
-const MODEL = "/models/Qwen3-0.6B";
 const PAIRS = {
   q4: { ours: "4-bit weights, 8-bit output table", webllm: "Qwen3-0.6B-q4f16_1-MLC" },
   bf16: { ours: "16-bit (bfloat16, the original weights)", webllm: "Qwen3-0.6B-q0f16-MLC" },
@@ -132,15 +132,15 @@ async function main() {
 
   // ---- this engine
   const gpu = new GPU(await initGPU());
-  const cfg = await (await fetch(`${MODEL}/config.json`)).json();
-  const tok = await Tokenizer.fromUrl(`${MODEL}/tokenizer.json`);
+  const cfg = await (await fetch(`${BASE}/config.json`)).json();
+  const tok = await Tokenizer.fromUrl(`${BASE}/tokenizer.json`);
   const weights = FORMAT === "bf16"
-    ? await loadSafetensors(gpu.device, `${MODEL}/model.safetensors`, cfg)
-    : await loadQuantized(gpu.device, `${MODEL}-${FORMAT}`);
+    ? await loadSafetensors(gpu.device, BF16_URL, cfg)
+    : await loadQuantized(gpu.device, quantDir(FORMAT));
   const model = await Qwen3GPU.create(gpu, cfg, weights, { maxCtx: 2048, validVocab: tok.vocabSize });
   const best = ladderFor(model).at(-1);
   model.setOptions({ ...best.opts, kv16: true });
-  const golden = await (await fetch("/golden/chat_haiku.json")).json();
+  const golden = await (await fetch("../golden/chat_haiku.json")).json();
   const promptIds = golden.prompt_ids, promptText = golden.prompt;
   R.browser = navigator.userAgent.match(/(Chrome|Firefox|Safari)\/[\d.]+/)?.[0] || navigator.userAgent;
   R.gpu = [gpu.info?.vendor, gpu.info?.architecture, gpu.info?.description].filter(Boolean).join(" ");

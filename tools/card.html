@@ -58,11 +58,11 @@
     </div>
   </div>
 </main>
-<footer><span>28 layers · 596M parameters · 32 compute shaders</span><span>checked against Hugging Face at every layer</span></footer>
+<footer><span>28 layers · 596M parameters · 33 compute shaders</span><span>checked against Hugging Face at every layer</span></footer>
 <script>
   // 8-bit ladder (results/reference.json) and the memory limit, 273 GB/s / 633 MB per token.
-  const rungs = [["One thread per row", 129], ["+ queue tokens on the GPU", 153], ["+ workgroup kernel", 182],
-                 ["+ fused kernels", 236], ["+ subgroup kernel", 292]];
+  const rungs = [["One thread per row", 120], ["+ queue tokens on the GPU", 151], ["+ workgroup kernel", 183],
+                 ["+ fused kernels", 241], ["+ subgroup kernel", 294], ["+ one-job attention", 318]];
   const LIMIT = 431, SCALE = 440, TRACK = 520 - 196 - 12;
   const bars = document.getElementById("bars");
   rungs.forEach(([lab, v], i) => {

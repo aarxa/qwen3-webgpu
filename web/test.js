@@ -1,10 +1,13 @@
-// Correctness tests for the GPU engine, against the answer key in /golden (made by tools/make_golden.py).
+// Correctness tests for the GPU engine, against the answer key in golden/ (made by tools/make_golden.py).
+// Runs locally or on the published site (weights from Hugging Face, answer key from the repo).
 
 import { GPU, initGPU } from "./engine/gpu.js";
 import { loadQuantized, loadSafetensors } from "./engine/weights.js";
 import { Qwen3GPU } from "./engine/model.js";
+import { SHORT_MAX } from "./engine/kernels.js";
+import { BASE, BF16_URL, quantDir } from "./models.js";
 
-const MODEL = "/models/Qwen3-0.6B";
+const GOLDEN = "../golden";
 const CASES = ["chat_capital", "chat_haiku", "raw_fox", "chat_long"];
 const EOS = [151645, 151643];
 const params = new URLSearchParams(location.search);
@@ -42,9 +45,9 @@ const argmax = (a) => a.reduce((bi, v, i) => (v > a[bi] ? i : bi), 0);
 // rounded the same way (golden/kv16/<format>, made by tools/make_kv16_keys.py).
 async function golden(name, kv16 = false) {
   const dir = kv16 ? `kv16/${FORMAT}/` : FORMAT === "bf16" ? "" : `${FORMAT}/`;
-  const rec = await (await fetch(`/golden/${dir}${name}.json`)).json();
+  const rec = await (await fetch(`${GOLDEN}/${dir}${name}.json`)).json();
   rec.case = name;
-  const arr = async (k) => new Float32Array(await (await fetch(`/golden/${rec.arrays[k].file}`)).arrayBuffer());
+  const arr = async (k) => new Float32Array(await (await fetch(`${GOLDEN}/${rec.arrays[k].file}`)).arrayBuffer());
   rec.layersLast = await arr("layers_last");
   rec.lastLogits = await arr("last_logits");
   return rec;
@@ -53,17 +56,29 @@ async function golden(name, kv16 = false) {
 async function main() {
   const gpu = new GPU(await initGPU());
   log(`GPU: ${gpu.info.vendor || "?"} ${gpu.info.architecture || ""}, features: ${[...gpu.features].join(", ")}`);
-  const cfg = await (await fetch(`${MODEL}/config.json`)).json();
+  const cfg = await (await fetch(`${BASE}/config.json`)).json();
   const t0 = performance.now();
   let lastShown = 0;
   const progress = (n, total) => {
     if (n - lastShown > 2e8 || n === total) { lastShown = n; log(`  loading… ${(n / 1e6).toFixed(0)} / ${(total / 1e6).toFixed(0)} MB`); }
   };
   const weights = FORMAT === "bf16"
-    ? await loadSafetensors(gpu.device, `${MODEL}/model.safetensors`, cfg, progress)
-    : await loadQuantized(gpu.device, `${MODEL}-${FORMAT}`, progress);
+    ? await loadSafetensors(gpu.device, BF16_URL, cfg, progress)
+    : await loadQuantized(gpu.device, quantDir(FORMAT), progress);
   log(`weights (${FORMAT}) on the GPU in ${((performance.now() - t0) / 1000).toFixed(1)} s`);
-  const model = await Qwen3GPU.create(gpu, cfg, weights, { maxCtx: 1024 });
+  const sg = params.get("sg");
+  const model = await Qwen3GPU.create(gpu, cfg, weights, { maxCtx: 1024, gpuKind: sg === null ? undefined : sg === "default" ? "" : sg });
+  if (model.hasSubgroups || model.subgroupCheck) log(`subgroup kernel settings: ${model.gpuKind || "default"}`);
+  if (model.subgroupCheck) {
+    const f = model.subgroupCheck;
+    check("subgroup kernel matches the CPU at every setting the model uses", !f.length,
+      f.length ? `wrong at ${f.map((s) => s.error ? `(the check itself failed: ${s.error})` : `N ${s.N} K ${s.K} ${s.fmt}${s.norm ? " norm" : ""}${s.add ? " add" : ""}${s.gateUp ? " gate+up" : ""} rows/subgroup ${s.RPS}`).join("; ")}; the model fell back to the workgroup kernels` : "");
+  }
+  if (model.attnCheck) {
+    const f = model.attnCheck;
+    check("one-dispatch attention matches the CPU, both cache formats", !f.length,
+      f.length ? `wrong at ${f.map((s) => s.error ? `(the check itself failed: ${s.error})` : `position ${s.pos}${s.KV16 ? ", 16-bit cache" : ""} (${s.worst.toExponential(1)})`).join("; ")}; the model fell back to the split attention` : "");
+  }
   const cases = await Promise.all(CASES.map((c) => golden(c)));
   const cases16 = await Promise.all(CASES.map((c) => golden(c, true)));
 
@@ -86,6 +101,10 @@ async function main() {
     ] : []),
     { name: "fast, unfused, 16-bit KV", opts: { matvec: "fast", fused: false, kv16: true, ...one } },
     { name: `${best}, fused, 16-bit KV`, opts: { matvec: best, fused: true, kv16: true, ...one } },
+    // The fused setups above use the one-dispatch attention (every prompt here is short); these
+    // two keep the chunked attention that longer conversations use under test as well.
+    { name: `${best}, fused, chunked attention`, opts: { matvec: best, fused: true, kv16: false, shortAttn: false, ...one } },
+    { name: `${best}, fused, chunked attention, 16-bit KV`, opts: { matvec: best, fused: true, kv16: true, shortAttn: false, ...one } },
     ...(model.hasSubgroups ? [
       { name: "batched prefill", opts: { matvec: best, fused: true, kv16: false, batchPrefill: true } },
       { name: "batched prefill, 16-bit KV", opts: { matvec: best, fused: true, kv16: true, batchPrefill: true } },
@@ -95,7 +114,7 @@ async function main() {
   for (const setup of setups) {
     log(`\n— ${setup.name} —`);
     for (const g of setup.opts.kv16 ? cases16 : cases) {
-      model.setOptions({ ...setup.opts, gpuLoop: true, kvCache: true });
+      model.setOptions({ shortAttn: true, ...setup.opts, gpuLoop: true, kvCache: true });
       const { layers, logits } = await model.debugPrefill(g.prompt_ids);
       const { L, H } = model.d;
       let worst = 0;
@@ -136,15 +155,19 @@ async function main() {
   if (model.hasSubgroups) {
     log("\n— batched prefill across batches —");
     // 600 positions: two full batches of 256 and a partial one. No answer key covers a prompt
-    // this long, so the reference is the one-position-at-a-time path tested above.
+    // this long, so the reference is the one-position-at-a-time path tested above. For it, the
+    // one-dispatch attention hands over to the chunked one at position 300 instead of 1,024, so
+    // the two kernels also have to agree on a cache the other one wrote.
     const base = cases.find((c) => c.case === "chat_long").prompt_ids;
     const ids = Array.from({ length: 600 }, (_, i) => base[i % base.length]);
     for (const kv16 of [false, true]) {
       const tag = kv16 ? "16-bit KV" : "32-bit KV";
-      model.setOptions({ matvec: best, fused: true, kv16, batchPrefill: false });
+      model.setOptions({ matvec: best, fused: true, kv16, batchPrefill: false, shortAttn: true });
+      model.shortMax = 300;
       const serial = await model.debugPrefill(ids);
       const wantIds = [];
       for await (const t of model.generate(ids, { maxNewTokens: 8 })) wantIds.push(t.id);
+      model.shortMax = SHORT_MAX;
       model.setOptions({ batchPrefill: true });
       const batched = await model.debugPrefill(ids);
       const gotIds = [];
@@ -171,7 +194,7 @@ async function main() {
     const want = g.greedy_ids.filter((t) => !EOS.includes(t)).slice(0, 12);
     for (const [name, opts] of [["wait for every token", { gpuLoop: false, kvCache: true }],
                                 ["no KV cache", { gpuLoop: false, kvCache: false }]]) {
-      model.setOptions({ matvec: best, fused: true, kv16: false, batchPrefill: false, ...opts });
+      model.setOptions({ matvec: best, fused: true, kv16: false, batchPrefill: false, shortAttn: true, ...opts });
       const got = [];
       for await (const t of model.generate(g.prompt_ids, { maxNewTokens: want.length })) got.push(t.id);
       check(`${name}: same tokens`, JSON.stringify(got) === JSON.stringify(want), `${got.length} tokens`);

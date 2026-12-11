@@ -9,19 +9,28 @@ runs are in `results/raw/`, merged into `results/reference.json` by `tools/make_
 
 - **Decode speed:** 128 new tokens after a 19-token chat prompt, with EOS ignored so every run is
   the same length. One warm-up run, then the median of 3. Tokens/s counts from the first new token
-  to the last. The ladder in section 2 was recorded before the 16-bit KV cache and the batched
-  prompt existed; neither changes decode at this short context (section 3).
+  to the last. The ladder in section 2 was recorded in one run per format when its sixth rung was
+  added (10 December 2026). Its rungs use the 32-bit KV cache, which changes nothing at this short
+  context (section 3). The sixth rung was recorded before the one-job kernel was rewritten to be
+  safe on NVIDIA, which costs about 0.5% of a token here (section 3).
 - **Time to first token:** from calling `generate` to the first token being chosen, for prompts of
   64, 256 and 1,024 tokens, with each prompt path. One warm-up run, then the median of 3.
 - **Per-kernel times:** GPU timestamp queries around many repetitions of one job's dispatches, at a
-  fixed context length. These come from separate runs (`bench.html?profile`, saved as
-  `results/raw/bench-<format>-profile.json`), along with the prompt timings.
-  `results/raw/bench-<format>.json` also holds the profiles taken with the original ladder run
-  (32-bit cache); `make_reference.py` replaces them with the later ones.
+  fixed context length. Sections 3 and 6 were recorded with the fifth rung, before the one-job
+  attention, in separate runs (`bench.html?profile`) that also timed the prompts. They are kept in
+  `results/raw/before-one-job-attention/`: `bench-<format>-profile.json`, and `bench-<format>.json`
+  for the original ladder run. The one-job attention is measured against the fifth rung at the end
+  of section 3, the two alternated in one page (`bench.html?ab`, saved as
+  `results/raw/one-job-attention-<format>.json`). The explainer page shows the profiles from the
+  current ladder runs, `results/raw/bench-<format>.json`.
 - **Bandwidth:** "weight bandwidth" is the bytes of weights read per token × tokens/s. It ignores
   the KV cache and activations, which are small at short contexts.
-- **Repeatability:** the decode ladder was run twice in full; the second set landed within 1% of
-  these on the fastest setup and within 4% on every rung. GPU timestamps depend less on what else
+- **Repeatability:** a second full 8-bit run (`results/raw/bench-q8-repeat.json`) landed within 1%
+  on the fastest setup and within 6% on four of the other five rungs. The fused rung measured 216
+  against 241 tokens/s: over a long session tokens/s drifts with the state of the machine, which is
+  why the newest rung's gain is also measured by alternating it with the one before (section 3). The
+  earlier five-rung ladder was run twice in full; its second set landed within 1% on the fastest
+  setup and within 4% on every rung. GPU timestamps depend less on what else
   the machine is doing than tokens/s does, but not entirely: across runs, the whole 8-bit step at
   128 positions has measured between 3.35 and 3.71 ms. The tables use runs where the whole step and
   the sum of its parts agree to within 5% (10% at 4 bits, where the gap is consistent from run to
@@ -31,9 +40,9 @@ runs are in `results/raw/`, merged into `results/reference.json` by `tools/make_
 
 | Weights | Read per token | Tokens/s | Weight bandwidth | Same top token as 16-bit | KL divergence |
 | --- | --- | --- | --- | --- | --- |
-| 16-bit | 1,192 MB | 187 | 223 GB/s (82%) | 100% | 0 |
-| 8-bit | 633 MB | 292 | 185 GB/s (68%) | 97.5% | 0.002 |
-| 4-bit | 413 MB | 360 | 149 GB/s (54%) | 82.4% | 0.267 |
+| 16-bit | 1,192 MB | 194 | 231 GB/s (85%) | 100% | 0 |
+| 8-bit | 633 MB | 318 | 201 GB/s (74%) | 97.5% | 0.002 |
+| 4-bit | 413 MB | 386 | 159 GB/s (58%) | 82.4% | 0.267 |
 
 The bandwidth ceilings are 229 tokens/s for 16-bit, 431 for 8-bit and 661 for 4-bit. 16-bit gets
 closest because its matrices are the biggest: each kernel spends longer streaming and
@@ -42,7 +51,7 @@ proportionally less time starting up and winding down (section 4).
 A 256-token prompt is read in 110–115 ms in every format, 5–9× faster than one position at a time
 (section 6).
 
-On the same Mac and the same test, this engine decodes 2.1× as fast as WebLLM at 16 bits and 3.2×
+On the same Mac and the same test, this engine decodes 2.3× as fast as WebLLM at 16 bits and 3.6×
 at 4 bits (section 9).
 
 ## 2. One speed-up at a time
@@ -52,14 +61,16 @@ checks that for every setup. Each cell is tokens/s, with weight bandwidth in bra
 
 | Setup | 16-bit | 8-bit | 4-bit | Dispatches per token |
 | --- | --- | --- | --- | --- |
-| One thread per row; CPU waits for each token | 83 (99 GB/s) | 129 (81 GB/s) | 143 (59 GB/s) | 511 |
-| + keep the loop on the GPU, 12 tokens queued | 93 (110 GB/s) | 153 (97 GB/s) | 177 (73 GB/s) | 511 |
-| + workgroup matrix kernel | 143 (170 GB/s) | 182 (115 GB/s) | 212 (88 GB/s) | 511 |
-| + fused kernels, split-context attention | 173 (207 GB/s) | 236 (149 GB/s) | 276 (114 GB/s) | 202 |
-| + subgroup matrix kernel | 187 (223 GB/s) | 292 (185 GB/s) | 360 (149 GB/s) | 202 |
-| Best kernels, no KV cache | 6.3 | 9.4 | 11.6 | 202 per position |
+| One thread per row; CPU waits for each token | 82 (98 GB/s) | 120 (76 GB/s) | 141 (58 GB/s) | 511 |
+| + keep the loop on the GPU, 12 tokens queued | 91 (108 GB/s) | 151 (96 GB/s) | 170 (70 GB/s) | 511 |
+| + workgroup matrix kernel | 141 (168 GB/s) | 183 (116 GB/s) | 208 (86 GB/s) | 511 |
+| + fused kernels, split-context attention | 172 (205 GB/s) | 241 (153 GB/s) | 273 (113 GB/s) | 202 |
+| + subgroup matrix kernel | 185 (220 GB/s) | 294 (186 GB/s) | 351 (145 GB/s) | 202 |
+| + attention in one job while the conversation is short | 194 (231 GB/s) | 318 (201 GB/s) | 386 (159 GB/s) | 146 |
+| Best kernels, no KV cache | 7.2 | 11.5 | 14.3 | 146 per position |
 
-From the first rung to the last: 2.25× (16-bit), 2.27× (8-bit), 2.52× (4-bit).
+From the first rung to the last: 2.37× (16-bit), 2.65× (8-bit), 2.74× (4-bit). The 8-bit first rung
+measured 127 tokens/s in the repeat run, which would make it 2.50×.
 
 What each rung changes:
 
@@ -83,14 +94,21 @@ What each rung changes:
   of x in registers and takes chunks i, i+32, … of every row. One `subgroupAdd` per row finishes
   it, with no shared memory and no barriers, and each thread has several 16-byte loads in flight.
   The fused RMSNorm's sum of squares is one more `subgroupAdd`.
+- **Attention in one job.** Under 1,024 positions, one workgroup per query head does the per-head
+  norm, RoPE, the cache write, the scores, one softmax and the weighted sum of V: one dispatch per
+  layer instead of three. A 32-lane subgroup holds a whole 128-number head, so a head's norm is one
+  `subgroupAdd` and RoPE's partner half is one `subgroupShuffleXor`; the kernel has four barriers.
+  Past 1,024 positions the split attention takes over. Lesson 12, section 8.
 
-Without a KV cache, every new token reruns the whole sequence. That is 31× slower here even with
+Without a KV cache, every new token reruns the whole sequence. That is 28× slower here even with
 the best kernels, and the gap grows with every token.
 
 ## 3. Where the time goes
 
-8-bit weights, fastest settings, one token. The GB/s column is bytes read divided by time; for
-attention the bytes are the KV cache: 229 MB at 2,000 positions in 16 bits, 459 MB in 32.
+8-bit weights, one token, with the fastest settings before the one-job attention (the fifth rung,
+`results/raw/before-one-job-attention/bench-q8-profile.json`). The end of this section measures what
+the sixth rung changes. The GB/s column is bytes read divided by time; for attention the bytes are the
+KV cache: 229 MB at 2,000 positions in 16 bits, 459 MB in 32.
 
 | Job | Dispatches | 128, 16-bit cache | GB/s | 2,000, 16-bit cache | GB/s | 2,000, 32-bit cache | GB/s |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -126,8 +144,8 @@ What this says:
   only 15 MB. Without that part, the time that grows with context went from 2.08 to 1.13 ms, 1.84×.
 - **Before the split-context rewrite, attention took 1.41 ms at 128 positions.** It used one
   workgroup per head walking every position, plus a separate softmax pass. The two-pass chunked
-  version takes 0.37 ms with the same 32-bit cache (the ladder run in `results/raw/bench-q8.json`)
-  and 0.30 ms with a 16-bit one.
+  version takes 0.37 ms with the same 32-bit cache (the original ladder run in
+  `results/raw/before-one-job-attention/bench-q8.json`) and 0.30 ms with a 16-bit one.
 
 The same comparison for every format, at 2,000 positions:
 
@@ -140,6 +158,42 @@ The same comparison for every format, at 2,000 positions:
 Attention doesn't depend on the weight format, so it takes the same time in all three. At 4 bits
 the whole step runs 7–10% longer than its parts, in every run so far. Its kernels are shorter, so
 the switches between them weigh more.
+
+### Attention in one job
+
+Below 1,024 positions the sixth rung replaces each layer's q/k norm dispatch and both attention
+dispatches with one (lesson 12, section 8): 146 dispatches per token instead of 202. Here it is
+alternated with the fifth rung in one page, 9 runs of each, and then both are profiled back to back
+with the 16-bit cache, 5 times each (`web/bench.html?ab`, saved as
+`results/raw/one-job-attention-<format>.json`; medians):
+
+| Weights | Tokens/s, fifth rung → sixth | Attention and q/k norm, 128 positions | Whole token, 128 positions |
+| --- | --- | --- | --- |
+| 16-bit | 185 → 192 (+4.2%) | 0.42 → 0.21 ms | 5.39 → 5.14 ms |
+| 8-bit | 293 → 317 (+8.2%) | 0.42 → 0.21 ms | 3.49 → 3.17 ms |
+| 4-bit | 356 → 388 (+9.1%) | 0.43 → 0.21 ms | 2.87 → 2.60 ms |
+
+The gains are the point here, since both settings ran in the same minutes; absolute numbers drift by
+a few percent between sessions. Across the context, at 8 bits (attention and the q/k norm, per token):
+
+| Positions | 64 | 128 | 256 | 512 | 768 | 1,023 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Three dispatches per layer | 0.39 ms | 0.42 ms | 0.49 ms | 0.66 ms | 0.78 ms | 0.96 ms |
+| One dispatch per layer | 0.17 ms | 0.21 ms | 0.28 ms | 0.46 ms | 0.58 ms | 0.74 ms |
+
+- **The saving is fixed: 0.20 to 0.22 ms per token at every length,** about the start-up cost of
+  the 56 dispatches that went, 4 µs each. The time that grows with the context grows at the same
+  rate in both (about 0.6 µs per position), since both read the same cache.
+- **The whole token gains a little more than attention does at 128 positions** (0.25–0.32 ms
+  against 0.21–0.22): 56 fewer dispatches is also 56 fewer switches between kernels. Across the
+  lengths, the whole-token difference is noisier (0.13–0.36 ms at 8 bits) than the attention one.
+- **The gain is largest at 8 and 4 bits** because the same 0.25–0.32 ms is a bigger share of a
+  shorter token: 8–9% of an 8- or 4-bit token, 4–5% of a 16-bit one.
+- **These runs use the final kernel,** written so that no lane branches off before a subgroup
+  operation, for NVIDIA's sake (lesson 12, section 8). Timed against the first version, alternately
+  in one page, that costs 0.6 µs per layer at 128 positions (6.6 → 7.2 µs, 16-bit cache), about 0.5%
+  of a token. A run of the first version measured +11%, +11% and +5%; the rest of the difference
+  is drift between sessions.
 
 ## 4. Tuning the subgroup kernel
 
@@ -253,7 +307,10 @@ These are estimates, not measurements.
 - **Fewer, bigger dispatches.** Running Q/K/V and the gate/up/down matrices of a layer in one
   persistent kernel would recover part of the start-up and tail cost on each small matrix. If
   every matrix streamed at the 258 GB/s the output matrix already reaches, an 8-bit token would
-  take about 3.0 ms: about 330 tokens/s.
+  take about 0.44 ms less: about 2.6 ms with the one-job attention, roughly 380 tokens/s.
+- **The q/k norm inside the split attention.** Past 1,024 positions the q/k norm, RoPE and cache
+  write are still their own dispatch, 0.09 ms per token at 2,000 positions. Folding them into
+  `attnPartial` would take out 28 dispatches there: 2–3% at that length.
 - **Speculative decoding.** A smaller draft proposes several tokens and Qwen3-0.6B verifies them in
   one batched pass. The prompt kernels make the verification pass possible; it needs a tile shape
   suited to a handful of positions rather than 64.
@@ -303,20 +360,22 @@ through its plain completions API, since its chat API adds a system prompt. Both
 ignore the end-of-answer token and make 128 new tokens. One timer serves both: the page notes when
 each new token arrives, and tokens/s is (tokens − 1) ÷ (last arrival − first arrival). After a
 warm-up of each engine, runs alternate between the two; the tables give medians of 7. WebLLM's own
-readout lands within 1% of this timer. WebLLM offers Qwen3-0.6B at 16 and 4 bits but not 8, so
+readout lands within 1% of this timer. This engine runs its fastest settings with the 16-bit cache,
+as the demo does, so its numbers sit a little above the ladder's (section 2, 32-bit cache). WebLLM offers Qwen3-0.6B at 16 and 4 bits but not 8, so
 there are two pairs.
 
 | Weights | Read per token | Tokens/s | Range | Weight bandwidth | First token |
 | --- | --- | ---: | --- | ---: | --- |
-| This engine, 16-bit (bfloat16) | 1,192 MB | **186** | 185–187 | 222 GB/s | 48–51 ms |
-| WebLLM, `q0f16` | 1,192 MB | 89 | 88–90 | 106 GB/s | 26 ms |
-| This engine, 4-bit (8-bit output table) | 413 MB | **357** | 347–365 | 147 GB/s | 32–46 ms |
-| WebLLM, `q4f16_1` | 335 MB | 112 | 111–114 | 38 GB/s | 23–26 ms |
+| This engine, 16-bit (bfloat16) | 1,192 MB | **198** | 194–201 | 236 GB/s | 49–51 ms |
+| WebLLM, `q0f16` | 1,192 MB | 88 | 84–89 | 104 GB/s | 26–27 ms |
+| This engine, 4-bit (8-bit output table) | 413 MB | **401** | 396–408 | 166 GB/s | 31–45 ms |
+| WebLLM, `q4f16_1` | 335 MB | 113 | 111–117 | 38 GB/s | 23–32 ms |
 
-That is 2.1× at 16 bits and 3.2× at 4 bits. At 16 bits the two engines read the same bytes per
-token, so the format isn't the difference. WebLLM's 4-bit model is the smaller of the two, which
-would favour it. WebLLM does reach the first token sooner on this short prompt; longer prompts
-weren't compared.
+That is 2.3× at 16 bits and 3.6× at 4 bits. An earlier run, before the one-job attention
+(section 3) and with the engine's 202 dispatches per token, gave 2.1× and 3.2×. At 16 bits the two
+engines read the same bytes per token, so the format isn't the difference. WebLLM's 4-bit model is
+the smaller of the two, which would favour it. WebLLM does reach the first token sooner on this
+short prompt; longer prompts weren't compared.
 
 The answers are a check that both ran the model properly. This engine's 16-bit answer matches
 Hugging Face's greedy answer word for word ("GPU — Power of the cloud, Speed in the data."). WebLLM's
@@ -328,7 +387,7 @@ run of each engine. Wrapping costs a little, so these runs aren't used for speed
 
 | Per token | This engine | WebLLM |
 | --- | ---: | ---: |
-| GPU jobs (dispatches) | 202 | 476 |
+| GPU jobs (dispatches) | 147 | 476 |
 | Compute passes | 0.27 (one per 4 tokens) | 476 (one per job) |
 | Submissions | 0.27 | 8 |
 | `writeBuffer` uploads | 0.05 | 491 |
@@ -336,22 +395,23 @@ run of each engine. Wrapping costs a little, so these runs aren't used for speed
 | Bytes read back | 4 | 4 |
 
 Both pick the next token on the GPU and read back only its id. Against reading the weights at the
-M4 Pro's full 273 GB/s, a WebLLM token takes 6.9 ms longer at 16 bits and 7.7 ms longer at 4 bits;
-a token here takes 1.0 and 1.3 ms longer. Two of WebLLM's differences can be tried on this engine
+M4 Pro's full 273 GB/s, a WebLLM token takes 7.1 ms longer at 16 bits and 7.6 ms longer at 4 bits;
+a token here takes 0.7 and 1.0 ms longer. Two of WebLLM's differences can be tried on this engine
 by forcing it into the same shape (traced runs, ms per token at 4 / 16 bits):
 
 | This engine | ms per token |
 | --- | --- |
-| As it is | 2.81 / 5.36 |
-| One compute pass per GPU job, as WebLLM | 2.78 / 5.38 |
-| Waiting for every token before sending the next, as WebLLM | 3.57 / 6.32 |
+| As it is | 2.50 / 5.13 |
+| One compute pass per GPU job, as WebLLM | 2.43 / 5.16 |
+| Waiting for every token before sending the next, as WebLLM | 3.04 / 5.65 |
 
-- **Compute passes cost nothing measurable.** 200 extra passes per token change nothing.
-- **Waiting for every token costs 0.75–0.96 ms.** That explains about 1 ms of WebLLM's 7.
+- **Compute passes cost nothing measurable.** 146 extra passes per token change nothing.
+- **Waiting for every token costs about 0.5 ms** (0.54 at 4 bits, 0.52 at 16). That explains
+  about half a millisecond of WebLLM's 7.
 - **The rest is GPU time.** Between two of WebLLM's tokens, the page takes 1.4 ms (4-bit) and
-  2.1 ms (16-bit) to send the next token's 8 submissions, and the GPU then keeps working another
-  7.1 and 9.9 ms. Reading 3.5× fewer bytes at 4 bits saves only 2.7 ms of that, about what full
-  bandwidth would save, so most of the GPU time is something other than reading weights.
+  1.5 ms (16-bit) to send the next token's 8 submissions, and the GPU then keeps working another
+  7.3 and 9.9 ms. Reading 3.5× fewer bytes at 4 bits saves only 2.6 ms of that, about what full
+  bandwidth would save (3.1 ms), so most of the GPU time is something other than reading weights.
   Candidates are a fixed cost on each of its 476 jobs (section 8 measures about 4 µs a call for
   this engine's kernel on a T4) and kernels that use the bandwidth less well. WebLLM's kernels
   weren't timed one by one, so this stays open.

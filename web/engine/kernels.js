@@ -217,9 +217,37 @@ fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_index) 
 // ---------------------------------------------------------------------------------------------
 // Per-head RMSNorm + rotary position embedding (RoPE), see lesson 05.
 
+// ---- Rounding to 16 bits ----
+// The 16-bit cache rounds each number to the nearest 16-bit value, ties to even, the same as
+// NumPy, which the 16-bit cache checks compare against. WGSL's own pack2x16float may round either
+// way when a number falls between two 16-bit values, and GPUs differ (an RTX 3070 Ti under
+// Direct3D 12 came out measurably off), so the kernels do the rounding themselves: the same bits
+// on every GPU. web/sgcheck.html compares f16_bits with the browser's Float16Array.
+export const F16 = /* wgsl */ `
+fn f16_bits(x: f32) -> u32 {
+  let b = bitcast<u32>(x);
+  let sign = (b >> 16u) & 0x8000u;
+  let a = b & 0x7fffffffu;
+  if (a > 0x7f800000u) { return sign | 0x7e00u; }                // NaN
+  if (a >= 0x477ff000u) { return sign | 0x7c00u; }               // 65520 and up: infinity
+  if (a >= 0x38800000u) {                                        // normal 16-bit numbers
+    let m = a - 0x38000000u;                                     // exponent bias 127 -> 15
+    return sign | ((m + 0xfffu + ((m >> 13u) & 1u)) >> 13u);     // drop 13 bits, ties to even
+  }
+  if (a < 0x33000000u) { return sign; }                          // under half the smallest: zero
+  // The 16-bit subnormals, counted in steps of 2^-24 (rounding up can reach the smallest normal).
+  let s = 126u - (a >> 23u);                                     // 14 to 24
+  let mant = (a & 0x7fffffu) | 0x800000u;
+  let q = mant >> s;
+  let rem = mant & ((1u << s) - 1u);
+  let half = 1u << (s - 1u);
+  return sign | (q + select(0u, 1u, rem > half || (rem == half && (q & 1u) == 1u)));
+}
+fn pack_f16x2(v: vec2<f32>) -> u32 { return f16_bits(v.x) | (f16_bits(v.y) << 16u); }`;
+
 // ---- How the KV cache is stored ----
 // 32-bit: one f32 per number. 16-bit (KV16): two numbers packed into each u32 with
-// pack2x16float, which halves the bytes attention reads per token. Kernels read the cache through
+// pack_f16x2 (above), which halves the bytes attention reads per token. Kernels read the cache through
 // name4(i) (four numbers; i counts in fours) and name1(i) (one number), so the attention code is
 // the same for both.
 const kvType = (KV16, four = false) => (KV16 ? (four ? "vec2<u32>" : "u32") : four ? "vec4<f32>" : "f32");
@@ -279,6 +307,7 @@ fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_index) 
 // Unfused: copy this token's k and v into the KV cache at its position.
 export const kvStore = ({ NQ, KVW, KV16 = false }) => /* wgsl */ `
 ${STATE}
+${KV16 ? F16 : ""}
 @group(0) @binding(0) var<storage, read> qkv: array<f32>;
 @group(0) @binding(1) var<storage, read> state: State;
 @group(0) @binding(2) var<storage, read_write> kc: array<${kvType(KV16)}>;
@@ -290,8 +319,8 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>) {
   // Each thread packs two neighbouring numbers into one u32.
   if (i >= ${KVW / 2}u) { return; }
   let a = ${NQ}u + 2u * i;
-  kc[p * ${KVW / 2}u + i] = pack2x16float(vec2<f32>(qkv[a], qkv[a + 1u]));
-  vc[p * ${KVW / 2}u + i] = pack2x16float(vec2<f32>(qkv[a + ${KVW}u], qkv[a + ${KVW + 1}u]));` : `
+  kc[p * ${KVW / 2}u + i] = pack_f16x2(vec2<f32>(qkv[a], qkv[a + 1u]));
+  vc[p * ${KVW / 2}u + i] = pack_f16x2(vec2<f32>(qkv[a + ${KVW}u], qkv[a + ${KVW + 1}u]));` : `
   if (i >= ${KVW}u) { return; }
   kc[p * ${KVW}u + i] = qkv[${NQ}u + i];
   vc[p * ${KVW}u + i] = qkv[${NQ + KVW}u + i];`}
@@ -305,6 +334,7 @@ export const qkNormRopeStore = ({ NH, NKV, HD, eps, KV16 = false, ROWS = false }
   return /* wgsl */ `
 ${ROWS ? BATCH : STATE}
 ${BF16}
+${KV16 ? F16 : ""}
 @group(0) @binding(0) var<storage, read_write> qkv: array<f32>;
 ${ROWS ? "@group(0) @binding(1) var<storage, read> batch: Batch;" : "@group(0) @binding(1) var<storage, read> state: State;"}
 @group(0) @binding(2) var<storage, read> qn: array<u32>;
@@ -331,7 +361,7 @@ fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_index) 
     let j = g - ${NH + NKV}u;${KV16 ? `
     if (d < ${HD / 2}u) {
       let a = rb + NQ + KVW + j * ${HD}u + 2u * d;
-      vc[(${POS} * KVW + j * ${HD}u) / 2u + d] = pack2x16float(vec2<f32>(qkv[a], qkv[a + 1u]));
+      vc[(${POS} * KVW + j * ${HD}u) / 2u + d] = pack_f16x2(vec2<f32>(qkv[a], qkv[a + 1u]));
     }` : `
     vc[${POS} * KVW + j * ${HD}u + d] = qkv[rb + NQ + KVW + j * ${HD}u + d];`}
     return;
@@ -348,7 +378,7 @@ fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_index) 
     kp[d] = r;
     workgroupBarrier();
     if (d < ${HD / 2}u) {
-      kc[(p * KVW + (g - ${NH}u) * ${HD}u) / 2u + d] = pack2x16float(vec2<f32>(kp[2u * d], kp[2u * d + 1u]));
+      kc[(p * KVW + (g - ${NH}u) * ${HD}u) / 2u + d] = pack_f16x2(vec2<f32>(kp[2u * d], kp[2u * d + 1u]));
     }` : `
     kc[p * KVW + (g - ${NH}u) * ${HD}u + d] = r;`}
   }
@@ -807,20 +837,33 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>) {
 // fmt: "bf16" (16-bit weights, no scales) or 8 / 4 (quantized: weights W plus scales S).
 // gateUp: W holds gate rows then up rows; the output is SiLU(gate) · up.
 
-// How many rows each subgroup takes, and threads per workgroup. Tuned with web/tune.html on an
+// How many rows each subgroup takes (RPS), threads per workgroup, and how many subgroups share
+// each row (KS, below). Tuned with web/tune.html.
+//
 // M4 Pro: the sweet spot is each lane loading about 64 bytes of weights per step (128 for the
 // huge output-scores matrix), whatever the format. Fewer and the loads can't cover the memory
 // latency; more and the registers run out.
+//
+// NVIDIA (an RTX 3070 Ti Laptop GPU; see results/nvidia-rtx-3070-ti.md): its memory takes longer
+// to answer, so it wants far more loads in flight: 8 rows per subgroup, 16 for the output scores
+// and for 4- and 16-bit matrices that aren't gate+up, one subgroup per workgroup. The matrices with
+// only 1,024 rows would then leave the GPU half idle, so they take 4 rows each, or, when K is a
+// multiple of 3,072, 8 rows with each row's chunks split between 3 subgroups (KS).
 const CHUNK_BYTES = { bf16: 64, 8: 32, 4: 16 }; // bytes per 32-weight chunk
-export function sgConfig(N, fmt, gateUp = false) {
+export const sgKind = (info) => (info?.vendor === "nvidia" ? "nvidia" : "");
+export function sgConfig(N, fmt, gateUp = false, gpu = "", K = 1024) {
+  if (gpu === "nvidia") {
+    if (N <= 1024) return (K / 1024) % 3 === 0 ? { RPS: 8, THREADS: 96, KS: 3 } : { RPS: 4, THREADS: 32, KS: 1 };
+    return { RPS: N > 65536 || (!gateUp && fmt !== 8) ? 16 : 8, THREADS: 32, KS: 1 };
+  }
   const big = N > 65536;
   const target = big ? 128 : 64;
   const RPS = Math.max(1, target / (CHUNK_BYTES[fmt] * (gateUp ? 2 : 1)));
-  return { RPS, THREADS: big ? 128 : 64 };
+  return { RPS, THREADS: big ? 128 : 64, KS: 1 };
 }
-export const sgRowsPerWorkgroup = (N, fmt, gateUp = false) => {
-  const { RPS, THREADS } = sgConfig(N, fmt, gateUp);
-  return (THREADS / 32) * RPS;
+export const sgRowsPerWorkgroup = (N, fmt, gateUp = false, gpu = "", K = 1024) => {
+  const { RPS, THREADS, KS } = sgConfig(N, fmt, gateUp, gpu, K);
+  return (THREADS / 32 / KS) * RPS;
 };
 
 // Code for the dot product of one 32-weight chunk (starting at vec4 index `b` of W) with x0..x7.
@@ -841,13 +884,22 @@ const chunkDot = (fmt, b) => {
   return { lines, expr: terms.join(" + ") };
 };
 
-export const matvecSG = ({ N, K, fmt, norm = false, add = false, gateUp = false, eps = 1e-6,
-                          RPS = sgConfig(N, fmt, gateUp).RPS, THREADS = sgConfig(N, fmt, gateUp).THREADS }) => {
+// KS > 1 splits each row's chunks between KS subgroups of the workgroup, for matrices with too few
+// rows to keep a big GPU busy otherwise. Each subgroup sums its share, the shares meet in
+// workgroup memory, and the first subgroup of the KS finishes the rows.
+export const matvecSG = ({ N, K, fmt, norm = false, add = false, gateUp = false, eps = 1e-6, gpu = "",
+                          RPS, THREADS, KS }) => {
+  const c = sgConfig(N, fmt, gateUp, gpu, K);
+  RPS ??= c.RPS; THREADS ??= c.THREADS; KS ??= c.KS;
   const quant = fmt !== "bf16";
   const VPC = fmt === "bf16" ? 4 : fmt / 4; // vec4<u32> per 32-weight chunk
   const GPR = K / 32;                        // chunks per row
   if (GPR % 32) throw new Error(`matvecSG needs K to be a multiple of 1024, got ${K}`);
   const ITER = GPR / 32;                     // chunks per lane per row
+  const SGS = THREADS / 32;                  // subgroups per workgroup
+  if (SGS % KS || ITER % KS) throw new Error(`matvecSG: ${KS} subgroups per row doesn't divide ${SGS} subgroups or ${ITER} steps`);
+  const RG = SGS / KS;                       // groups of rows per workgroup
+  const NV = gateUp ? 2 * RPS : RPS;         // sums per subgroup
   // Output rows handled by this subgroup, and the weight rows each one reads.
   const outs = Array.from({ length: RPS }, (_, r) => r);
   const dots = gateUp
@@ -860,13 +912,39 @@ export const matvecSG = ({ N, K, fmt, norm = false, add = false, gateUp = false,
     const { lines, expr } = chunkDot(fmt, `${gi} * ${VPC}u`);
     return `{ let ${gi} = (${row}) * ${GPR}u + j; ${lines} ${name} += (${expr})${quant ? ` * scale_at(${gi})` : ""}; }`;
   }).join("\n      ");
-  const finish = outs.map((r) => {
-    const v = gateUp
-      ? `let g = subgroupAdd(g${r}) * inv; let u = subgroupAdd(u${r}) * inv; let v${r} = g / (1.0 + exp(-g)) * u;`
-      : `let v${r} = subgroupAdd(a${r}) * inv;`;
+  // Every subgroupAdd comes before the first store. Each store is behind `if (lane == r)`, and on
+  // NVIDIA under Direct3D 12 the lanes didn't always come back together after that if: a
+  // subgroupAdd placed after it summed only some of the lanes, so every row but the first came out
+  // wrong (found with web/sgcheck.html on an RTX 3070 Ti).
+  const sums = outs.map((r) => gateUp
+    ? `let g${r}s = subgroupAdd(g${r}) * inv; let u${r}s = subgroupAdd(u${r}) * inv; let v${r} = g${r}s / (1.0 + exp(-g${r}s)) * u${r}s;`
+    : `let v${r} = subgroupAdd(a${r}) * inv;`).join("\n  ");
+  const finish = sums + "\n  " + outs.map((r) => {
     const store = add ? `y[n0 + ${r}u] = y[n0 + ${r}u] + v${r};` : `y[n0 + ${r}u] = v${r};`;
-    return `{ ${v} if (lane == ${r}u) { ${store} } }`;
+    return `if (lane == ${r}u) { ${store} }`;
   }).join("\n  ");
+  // With KS > 1: every subgroupAdd first (as above), then lane 0 posts the subgroup's sums (row r's
+  // at r, and its up row's at RPS + r), and after the barrier lane r of the first subgroup adds up
+  // row r's KS shares and stores it.
+  const slot = `(rg * ${KS}u + kp) * ${NV}u`;
+  const finishSplit = `${dots.map(({ name }) => `let ${name}s = subgroupAdd(${name});`).join(" ")}
+  ${norm ? "let sss = subgroupAdd(ss);" : ""}
+  if (lane == 0u) {
+    ${outs.flatMap((r) => (gateUp ? [[`g${r}`, r], [`u${r}`, RPS + r]] : [[`a${r}`, r]])).map(([name, i]) => `part[${slot} + ${i}u] = ${name}s;`).join(" ")}
+    ${norm ? `ssp[rg * ${KS}u + kp] = sss;` : ""}
+  }
+  workgroupBarrier();
+  if (kp == 0u && lane < ${RPS}u) {
+    let n = n0 + lane;
+    var t = 0.0;${gateUp ? " var tu = 0.0;" : ""}${norm ? " var tss = 0.0;" : ""}
+    for (var k = 0u; k < ${KS}u; k++) {
+      let at = (rg * ${KS}u + k) * ${NV}u + lane;
+      t += part[at];${gateUp ? ` tu += part[at + ${RPS}u];` : ""}${norm ? ` tss += ssp[rg * ${KS}u + k];` : ""}
+    }
+    let inv = ${norm ? `1.0 / sqrt(tss / f32(${K}u) + ${f32(eps)})` : "1.0"};
+    ${gateUp ? "let g = t * inv; let v = g / (1.0 + exp(-g)) * (tu * inv);" : "let v = t * inv;"}
+    ${add ? "y[n] = y[n] + v;" : "y[n] = v;"}
+  }`;
   return /* wgsl */ `
 enable subgroups;
 ${BF16}
@@ -876,13 +954,17 @@ ${B("var<storage, read> xin: array<vec4<f32>>")}
 ${B("var<storage, read_write> y: array<f32>")}
 ${norm ? B("var<storage, read> nw: array<vec4<u32>>") : ""}
 ${quant ? QUANT : ""}
+${KS > 1 ? `var<workgroup> part: array<f32, ${SGS * NV}>;${norm ? `\nvar<workgroup> ssp: array<f32, ${SGS}>;` : ""}` : ""}
 @compute @workgroup_size(${THREADS})
 fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_index) li: u32,
         @builtin(subgroup_invocation_id) lane: u32) {
-  let n0 = (wid.x * ${THREADS / 32}u + li / 32u) * ${RPS}u;
+  ${KS > 1
+    ? `let rg = (li / 32u) / ${KS}u; let kp = (li / 32u) % ${KS}u; // row group, and which share of the chunks
+  let n0 = (wid.x * ${RG}u + rg) * ${RPS}u;`
+    : `let n0 = (wid.x * ${THREADS / 32}u + li / 32u) * ${RPS}u;`}
   ${dots.map(({ name }) => `var ${name} = 0.0;`).join(" ")}
   var ss = 0.0;
-  for (var it = 0u; it < ${ITER}u; it++) {
+  for (var it = ${KS > 1 ? `kp * ${ITER / KS}u` : "0u"}; it < ${KS > 1 ? `kp * ${ITER / KS}u + ${ITER / KS}u` : `${ITER}u`}; it++) {
     let j = it * 32u + lane; // this lane's chunk of every row
     ${[0, 1, 2, 3, 4, 5, 6, 7].map((i) => `var x${i} = xin[j * 8u + ${i}u];`).join(" ")}
     ${norm
@@ -891,8 +973,8 @@ fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_index) 
       : ""}
     ${body}
   }
-  ${norm ? `let inv = 1.0 / sqrt(subgroupAdd(ss) / f32(${K}u) + ${f32(eps)});` : "let inv = 1.0;"}
-  ${finish}
+  ${KS > 1 ? finishSplit : `${norm ? `let inv = 1.0 / sqrt(subgroupAdd(ss) / f32(${K}u) + ${f32(eps)});` : "let inv = 1.0;"}
+  ${finish}`}
 }`;
 };
 
@@ -1313,3 +1395,170 @@ ${BATCH}
 fn main(@builtin(global_invocation_id) g: vec3<u32>) {
   if (g.x < ${N}u) { dst[g.x] = src[(batch.T - 1u) * ${N}u + g.x]; }
 }`;
+
+// ---------------------------------------------------------------------------------------------
+// Attention in one job, for short conversations. The fused path above takes three dispatches per
+// layer: q/k norm + RoPE + cache write, then the chunks, then the merge. While the conversation is
+// short each of those is mostly fixed start-up cost, so this kernel does all three in one: one
+// workgroup per query head normalizes and rotates its q, works out its KV head's new k and v
+// itself (the cache write is left to the first head of each group, so nothing waits on another
+// workgroup), then runs one ordinary softmax over every position. The result goes back over q in
+// place, which is where the output projection reads it from on this path.
+//
+// Most of its time is fixed cost, not reading the cache, so it leans on subgroups to keep the
+// workgroup-wide barriers down to four: one 32-lane subgroup holds a whole 128-number head (4 per
+// lane), so a head's norm is one subgroupAdd and RoPE's partner half is one subgroupShuffleXor.
+// The CPU picks this kernel or the chunked one per step, from the position it knows that step has.
+//
+// No lane skips a step on its own before a subgroup operation: every lane runs the same loops, and
+// `select` picks the values that count. The subgroup matrix kernel (matvecSG) showed why: on an
+// RTX 3070 Ti under Direct3D 12, lanes that took different sides of an `if` didn't always come
+// back together, and the next subgroup operation saw only some of them. When a model loads it
+// checks this kernel against the CPU too (selftest.js), and uses the chunked one if it's wrong.
+
+export const SHORT_MAX = 1024; // most positions this kernel is used for (it sizes its on-chip arrays)
+
+export const attnShort = ({ NH, NKV, GROUP, HD, eps, KV16 = false, TH = 512 }) => {
+  if (HD !== 128) throw new Error("attnShort assumes a head of 128 numbers: 4 per lane of a 32-lane subgroup");
+  const HD4 = HD / 4, TL = TH / 4, NSG = TH / 32;
+  // With a 16-bit cache, this position's own k and v are rounded the way the cache stores them,
+  // so the newest position is scored with the same numbers every later token will read back.
+  // (Rounded with the kernels' own f16_bits, nearest and ties to even, like the other cache writes.)
+  const round = KV16
+    ? (v) => `vec4<f32>(unpack2x16float(pack_f16x2(${v}.xy)), unpack2x16float(pack_f16x2(${v}.zw)))`
+    : (v) => v;
+  const packed = KV16 ? (v) => `vec2<u32>(pack_f16x2(${v}.xy), pack_f16x2(${v}.zw))` : (v) => v;
+  const vrow = (t) => `vc4((${t} * ${NKV}u + j) * HD4 + lane)`;
+  return /* wgsl */ `
+enable subgroups;
+${STATE}
+${BF16}
+${KV16 ? F16 : ""}
+@group(0) @binding(0) var<storage, read_write> qkv: array<vec4<f32>>;
+@group(0) @binding(1) var<storage, read> state: State;
+@group(0) @binding(2) var<storage, read> qn: array<u32>;
+@group(0) @binding(3) var<storage, read> kn: array<u32>;
+@group(0) @binding(4) var<storage, read> cosT: array<vec4<f32>>;
+@group(0) @binding(5) var<storage, read> sinT: array<vec4<f32>>;
+@group(0) @binding(6) var<storage, read_write> kc: array<${kvType(KV16, true)}>;
+@group(0) @binding(7) var<storage, read_write> vc: array<${kvType(KV16, true)}>;
+${kvLoad4("kc", KV16)}
+${kvLoad4("vc", KV16)}
+fn w4(w: u32, v: u32) -> vec4<f32> { return vec4<f32>(bf16lo(w), bf16hi(w), bf16lo(v), bf16hi(v)); }
+const EPS = ${f32(eps)};
+const HD4 = ${HD4}u;   // vec4s per head
+const NQ4 = ${(NH * HD) / 4}u;
+const KVW4 = ${(NKV * HD) / 4}u;
+const NSG = ${NSG}u;   // subgroups in the workgroup
+var<workgroup> qs: array<vec4<f32>, ${HD4}>;   // q after the norm and RoPE
+var<workgroup> ks: array<vec4<f32>, ${HD4}>;   // this position's k and v
+var<workgroup> vs: array<vec4<f32>, ${HD4}>;
+var<workgroup> sc: array<f32, ${SHORT_MAX + 1}>; // scores, then softmax weights; the last is a spare
+var<workgroup> pmax: array<f32, ${NSG}>;       // one number per subgroup
+var<workgroup> psum: array<f32, ${NSG}>;
+var<workgroup> osum: array<vec4<f32>, ${TH}>;
+@compute @workgroup_size(${TH})
+fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_index) li: u32,
+        @builtin(subgroup_invocation_id) lane: u32) {
+  let h = wid.x;           // query head
+  let j = h / ${GROUP}u;   // its KV head
+  let pos = state.pos;
+  let n = pos + 1u;
+  let sg = li / 32u;
+
+  // 1. Subgroup 0 normalizes and rotates q, subgroup 1 this position's k, subgroup 2 copies v.
+  //    (The others repeat subgroup 2's work and throw it away, so the subgroup operations below
+  //    run with every lane of the workgroup.) Lane L holds numbers 4L..4L+3 of its head, and
+  //    RoPE pairs them with 4L+64.. in lane L ^ 16.
+  let which = min(sg, 2u);
+  let x = qkv[select(select(NQ4 + KVW4 + j * HD4, NQ4 + j * HD4, which == 1u), h * HD4, which == 0u) + lane];
+  let wn = select(w4(kn[2u * lane], kn[2u * lane + 1u]), w4(qn[2u * lane], qn[2u * lane + 1u]), which == 0u);
+  let c = cosT[pos * ${HD4 / 2}u + lane % 16u];
+  let s = sinT[pos * ${HD4 / 2}u + lane % 16u];
+  let nrm = x * (1.0 / sqrt(subgroupAdd(dot(x, x)) / ${f32(HD)} + EPS)) * wn;
+  let other = subgroupShuffleXor(nrm, 16u);
+  let rot = select(nrm * c - other * s, nrm * c + other * s, lane >= 16u);
+  let first = h % ${GROUP}u == 0u; // writes its KV head's cache entry
+  if (sg == 0u) {
+    qs[lane] = rot;
+  } else if (sg == 1u) {
+    let k = ${round("rot")};
+    ks[lane] = k;
+    if (first) { kc[(pos * ${NKV}u + j) * HD4 + lane] = ${packed("k")}; }
+  } else if (sg == 2u) {
+    let v = ${round("x")};
+    vs[lane] = v;
+    if (first) { vc[(pos * ${NKV}u + j) * HD4 + lane] = ${packed("v")}; }
+  }
+  workgroupBarrier();
+
+  // 2. Scores: 4 lanes per position, each a quarter of the dot product, added up by shuffles.
+  //    The newest position's k comes from on-chip memory (the other head of the group may still
+  //    be writing it to the cache). Every lane loads a cached row, a real one or the last one for
+  //    lanes past it, and keeps the value only if it counts (see the note above the kernel).
+  let qd = li % 4u;
+  var qr: array<vec4<f32>, ${HD4 / 4}>;
+  for (var e = 0u; e < ${HD4 / 4}u; e++) { qr[e] = qs[qd * ${HD4 / 4}u + e]; }
+  var an = 0.0; // this lane's quarter of the newest position's score
+  for (var e = 0u; e < ${HD4 / 4}u; e++) { an += dot(ks[qd * ${HD4 / 4}u + e], qr[e]); }
+  let last = max(pos, 1u) - 1u;
+  var m = -3.0e38;
+  for (var t0 = 0u; t0 < n; t0 += ${TL}u) {
+    let t = t0 + li / 4u;
+    let kb = (min(t, last) * ${NKV}u + j) * HD4 + qd * ${HD4 / 4}u;
+    var a = 0.0;
+    for (var e = 0u; e < ${HD4 / 4}u; e++) { a += dot(kc4(kb + e), qr[e]); }
+    a = select(select(0.0, an, t == pos), a, t < pos);
+    a += subgroupShuffleXor(a, 1u);
+    a += subgroupShuffleXor(a, 2u);
+    a *= ${f32(1 / Math.sqrt(HD))};
+    sc[min(t, ${SHORT_MAX}u)] = a; // the position's 4 lanes hold the same sum; past the end, unused
+    m = select(m, max(m, a), t < n);
+  }
+
+  // 3. One softmax over all n scores: max and sum each go subgroup, then across the subgroups.
+  m = subgroupMax(m);
+  pmax[sg] = m; // every lane of the subgroup writes the same number
+  workgroupBarrier();
+  var M = pmax[0];
+  for (var i = 1u; i < NSG; i++) { M = max(M, pmax[i]); }
+  var l = 0.0;
+  for (var t0 = 0u; t0 < n; t0 += ${TH}u) {
+    let t = min(t0 + li, ${SHORT_MAX}u);
+    let e = exp(sc[t] - M);
+    sc[t] = e;
+    l += select(0.0, e, t < n);
+  }
+  l = subgroupAdd(l);
+  psum[sg] = l;
+  workgroupBarrier();
+  var total = 0.0;
+  for (var i = 0u; i < NSG; i++) { total += psum[i]; }
+
+  // 4. Weighted sum of v: subgroup g takes every ${NSG}th cached position from g, lane L numbers
+  //    4L..4L+3, four loads at a time so they are all in flight together. Subgroup 0 adds the
+  //    newest position from on-chip memory; then the subgroups' sums are added up.
+  var t = sg;
+  var o = vec4<f32>(0.0);
+  while (t + ${3 * NSG}u < pos) {
+    let v0 = ${vrow("t")};
+    let v1 = ${vrow(`(t + ${NSG}u)`)};
+    let v2 = ${vrow(`(t + ${2 * NSG}u)`)};
+    let v3 = ${vrow(`(t + ${3 * NSG}u)`)};
+    o += sc[t] * v0 + sc[t + ${NSG}u] * v1 + sc[t + ${2 * NSG}u] * v2 + sc[t + ${3 * NSG}u] * v3;
+    t += ${4 * NSG}u;
+  }
+  while (t < pos) {
+    o += sc[t] * ${vrow("t")};
+    t += NSG;
+  }
+  if (sg == 0u) { o += sc[pos] * vs[lane]; }
+  osum[li] = o;
+  workgroupBarrier();
+  if (li < HD4) {
+    var r = vec4<f32>(0.0);
+    for (var g = 0u; g < NSG; g++) { r += osum[g * HD4 + li]; }
+    qkv[h * HD4 + li] = r / total;
+  }
+}`;
+};
