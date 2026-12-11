@@ -9,21 +9,12 @@ import { weightBytesPerToken } from "./engine/stats.js";
 import { Tokenizer, chatPrompt } from "./engine/tokenizer.js";
 import { ladderFor, LADDER, measure, measurePrefill, NO_CACHE } from "./engine/measure.js";
 import { barChart, tableView } from "./charts.js";
+import { BASE, BF16_URL, quantDir } from "./models.js";
 
-// Where the model folders live: Qwen3-0.6B (config, tokenizer, original weights) and the
-// Qwen3-0.6B-q8 / -q4 folders made by tools/export_quant.py. Run locally, that's ../models; the
-// published page reads them from Hugging Face. Override with ?models=<url>.
-const params = new URLSearchParams(location.search);
-const HOSTED = "https://huggingface.co/Aarxa/qwen3-0.6b-webgpu/resolve/main";
-const MODELS = (params.get("models") || (location.hostname.endsWith("github.io") ? HOSTED : "../models")).replace(/\/$/, "");
-const BASE = `${MODELS}/Qwen3-0.6B`;
-// The hosted copy leaves out the original 16-bit weights (1.5 GB); those stream from Qwen's own repo.
-const BF16_URL = MODELS.startsWith("https://huggingface.co/")
-  ? "https://huggingface.co/Qwen/Qwen3-0.6B/resolve/main/model.safetensors"
-  : `${BASE}/model.safetensors`;
+// Where the model folders live (../models locally, Hugging Face on the published page): models.js.
 const FORMATS = {
-  q8: { label: "8-bit", dir: `${MODELS}/Qwen3-0.6B-q8` },
-  q4: { label: "4-bit", dir: `${MODELS}/Qwen3-0.6B-q4` },
+  q8: { label: "8-bit", dir: quantDir("q8") },
+  q4: { label: "4-bit", dir: quantDir("q4") },
   bf16: { label: "16-bit", dir: BASE },
 };
 const MAX_CTX = 2048;
