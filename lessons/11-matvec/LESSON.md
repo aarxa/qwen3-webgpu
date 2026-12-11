@@ -12,11 +12,11 @@ a token takes at least **bytes per token ÷ memory bandwidth**. On the M4 Pro (2
 
 | Weights | Bytes per weight | Bytes per token | Ceiling | Measured | Of ceiling |
 | --- | --- | --- | --- | --- | --- |
-| 16-bit | 2 | 1,191,968,768 | 229 tokens/s | 187 | 82% |
-| 8-bit | 1 + 2/32 (a 2-byte scale per 32 weights) | 633,233,408 | 431 | 292 | 68% |
-| 4-bit | 0.5 + 2/32 (output table at 8-bit) | 413,032,448 | 661 | 360 | 54% |
+| 16-bit | 2 | 1,191,968,768 | 229 tokens/s | 194 | 85% |
+| 8-bit | 1 + 2/32 (a 2-byte scale per 32 weights) | 633,233,408 | 431 | 318 | 74% |
+| 4-bit | 0.5 + 2/32 (output table at 8-bit) | 413,032,448 | 661 | 386 | 58% |
 
-At 292 tokens/s that is 2 × 595,984,384 × 292 ≈ 348 GFLOP/s of math: cheap. A matrix kernel's one job is
+At 318 tokens/s that is 2 × 595,984,384 × 318 ≈ 379 GFLOP/s of math: cheap. A matrix kernel's one job is
 to stream weights at full bandwidth. (Left out: the embedding row, the norms, and the KV cache, lesson 12.)
 
 ## 2. A few GPU words
@@ -78,7 +78,7 @@ barrier (`kernels.js:154-166`). Measured, against kernel 1 with the loop already
 ## 5. Kernel 3: subgroups
 
 `matvecSG` (`kernels.js:844`) is a JavaScript function that writes the WGSL for one shape. It needs the
-`subgroups` feature and 32-wide subgroups (`web/engine/model.js:32`); otherwise the engine uses kernel 2.
+`subgroups` feature and 32-wide subgroups (`web/engine/model.js:34`); otherwise the engine uses kernel 2.
 
 - One subgroup owns `RPS` whole rows (rows per subgroup). Lane `lane` takes 32-weight chunk
   `j = it·32 + lane` of each, for `it` from 0 to K / 1,024 − 1 (1 pass for q/k/v and gate/up, 3 for down).
@@ -108,7 +108,7 @@ var x0 = xin[j * 8u + 0u]; ... var x7 = xin[j * 8u + 7u];
 
 `subgroupAdd` adds over the lanes that reach it, so every lane runs the same loop with no early exit and
 no `if (n < N)`: the row count must divide evenly, and here it always does. Measured (rung 5 against
-rung 4): 16-bit 173 → 187 tokens/s (+8%), 8-bit 236 → 292 (+24%), 4-bit 276 → 360 (+31%).
+rung 4): 16-bit 172 → 185 tokens/s (+7%), 8-bit 241 → 294 (+22%), 4-bit 273 → 351 (+28%).
 
 ## 6. Tuning: about 64 bytes per lane per step
 
@@ -155,7 +155,8 @@ Each small matrix takes 2.6 to 4.3 µs longer than streaming at the output matri
 cost per dispatch for starting workgroups, ramping up, and a tail where the last ones finish on an idle GPU.
 Over 642 µs it vanishes; over 11 µs it is almost a quarter. Matrices are 87% of an 8-bit token (2.82 of the
 3.22 ms the jobs add up to) and 92% of a 16-bit one (4.82 of 5.22 ms, from
-`results/raw/bench-bf16-profile.json`).
+`results/raw/before-one-job-attention/bench-bf16-profile.json`). Since attention went into one job
+(lesson 12, section 8) they are 94% and 96%.
 
 ## 8. Unpacking a quantized chunk, briefly
 
@@ -188,7 +189,7 @@ Open <http://localhost:8765/web/test.html?format=bf16>: 16-bit weights are where
 <details>
 <summary>Hints (open only if you're stuck)</summary>
 
-- The model dispatches ⌈N / 64⌉ workgroups of 64 (`model.js:284`): a thread with no row returns.
+- The model dispatches ⌈N / 64⌉ workgroups of 64 (`model.js:297`): a thread with no row returns.
   `bf16lo(u)` is the weight at the even column, `bf16hi(u)` the odd one.
 - For `matvecFast`: `lane = li % 64u`, row `n = wid.x * 4u + li / 64u`. Two `xs` entries per `W` load:
   `unpack8(w, 0u)` goes with `xs[2u * j]`, `unpack8(w, 1u)` with `xs[2u * j + 1u]`.

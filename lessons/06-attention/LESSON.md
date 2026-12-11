@@ -84,7 +84,7 @@ Concretely, "The capital of France is Paris." after the 24-token prompt takes 8 
 the stop token). With the cache they push 24 + 7 = 31 token positions through the model; without it,
 24 + 25 + … + 31 = 220. The trace runs both and times them. In NumPy the time gap is smaller than the work
 gap, because a call with many tokens reads each weight once for all of them; the gap grows with every token.
-On the GPU, the engine without a cache is 31× slower (9.4 vs 292 tokens/s at 8 bits, RESULTS.md).
+On the GPU, the engine without a cache is 28× slower (11.5 vs 318 tokens/s at 8 bits, RESULTS.md).
 
 Two details in the code:
 
@@ -92,7 +92,7 @@ Two details in the code:
   28 layers have appended the same positions (`ref/model.py:77`).
 - `np.concatenate` copies the whole cache on every append, so appending gets slower as S grows. That is
   fine for a reference. The GPU engine allocates each layer's cache once at full size and writes new rows
-  in place (`_kv`, `web/engine/model.js:200`; lesson 10).
+  in place (`_kv`, `web/engine/model.js:205`; lesson 10).
 
 ## 5. Cache size, and the 16-bit option
 

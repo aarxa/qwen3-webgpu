@@ -1,0 +1,607 @@
+{
+ "done": true,
+ "format": "bf16",
+ "ladder": [],
+ "profiles": [],
+ "prefill": [],
+ "bytesPerToken": 1191968768,
+ "browser": "Chrome/156.0.8078.129",
+ "ab": {
+  "rungs": [
+   "subgroup",
+   "short"
+  ],
+  "tokens": 128,
+  "tokensPerSecond": [
+   [
+    176.022176022176,
+    174.37869010005502,
+    175.46283503757405,
+    176.43789941632195,
+    176.04657610193294,
+    175.31750414126822,
+    174.7866776769407,
+    174.97933314989743,
+    175.1965788388206
+   ],
+   [
+    185.50978673688155,
+    183.97798058795152,
+    184.80791618130596,
+    184.53937808796496,
+    183.89805965787139,
+    184.27161926891657,
+    184.48576409054513,
+    183.4199884458863,
+    184.03129981172086
+   ]
+  ],
+  "profiles": [
+   {
+    "contextLength": 128,
+    "kv16": true,
+    "runs": [
+     [
+      {
+       "stepMs": 5.6885248,
+       "dispatches": 202,
+       "groups": [
+        {
+         "group": "embedding lookup",
+         "ms": 0.0013981013333333333,
+         "dispatches": 1
+        },
+        {
+         "group": "q, k, v projections",
+         "ms": 1.058891851851852,
+         "dispatches": 28
+        },
+        {
+         "group": "q/k norm, RoPE, cache write",
+         "ms": 0.0904154074074074,
+         "dispatches": 28
+        },
+        {
+         "group": "attention",
+         "ms": 0.3191845925925926,
+         "dispatches": 56
+        },
+        {
+         "group": "output projection",
+         "ms": 0.5710127407407407,
+         "dispatches": 28
+        },
+        {
+         "group": "MLP gate and up",
+         "ms": 1.4964053333333334,
+         "dispatches": 28
+        },
+        {
+         "group": "MLP down",
+         "ms": 0.8125250370370369,
+         "dispatches": 28
+        },
+        {
+         "group": "output scores",
+         "ms": 1.246887936,
+         "dispatches": 1
+        },
+        {
+         "group": "pick next token",
+         "ms": 0.016318463999999998,
+         "dispatches": 3
+        },
+        {
+         "group": "next position",
+         "ms": 0.001245184,
+         "dispatches": 1
+        }
+       ],
+       "contextLength": 128,
+       "kv16": true
+      },
+      {
+       "stepMs": 5.6229888,
+       "dispatches": 202,
+       "groups": [
+        {
+         "group": "embedding lookup",
+         "ms": 0.0015073279999999998,
+         "dispatches": 1
+        },
+        {
+         "group": "q, k, v projections",
+         "ms": 1.0170216296296297,
+         "dispatches": 28
+        },
+        {
+         "group": "q/k norm, RoPE, cache write",
+         "ms": 0.08495407407407407,
+         "dispatches": 28
+        },
+        {
+         "group": "attention",
+         "ms": 0.3131164444444444,
+         "dispatches": 56
+        },
+        {
+         "group": "output projection",
+         "ms": 0.5515946666666667,
+         "dispatches": 28
+        },
+        {
+         "group": "MLP gate and up",
+         "ms": 1.5194642962962963,
+         "dispatches": 28
+        },
+        {
+         "group": "MLP down",
+         "ms": 0.7918933333333333,
+         "dispatches": 28
+        },
+        {
+         "group": "output scores",
+         "ms": 1.2429776213333332,
+         "dispatches": 1
+        },
+        {
+         "group": "pick next token",
+         "ms": 0.017629184,
+         "dispatches": 3
+        },
+        {
+         "group": "next position",
+         "ms": 0.0016384,
+         "dispatches": 1
+        }
+       ],
+       "contextLength": 128,
+       "kv16": true
+      },
+      {
+       "stepMs": 5.7409536,
+       "dispatches": 202,
+       "groups": [
+        {
+         "group": "embedding lookup",
+         "ms": 0.0015510186666666667,
+         "dispatches": 1
+        },
+        {
+         "group": "q, k, v projections",
+         "ms": 1.0698145185185186,
+         "dispatches": 28
+        },
+        {
+         "group": "q/k norm, RoPE, cache write",
+         "ms": 0.09891081481481481,
+         "dispatches": 28
+        },
+        {
+         "group": "attention",
+         "ms": 0.37743881481481484,
+         "dispatches": 56
+        },
+        {
+         "group": "output projection",
+         "ms": 0.563730962962963,
+         "dispatches": 28
+        },
+        {
+         "group": "MLP gate and up",
+         "ms": 1.5036871111111112,
+         "dispatches": 28
+        },
+        {
+         "group": "MLP down",
+         "ms": 0.8149522962962963,
+         "dispatches": 28
+        },
+        {
+         "group": "output scores",
+         "ms": 1.2465165653333334,
+         "dispatches": 1
+        },
+        {
+         "group": "pick next token",
+         "ms": 0.02064384,
+         "dispatches": 3
+        },
+        {
+         "group": "next position",
+         "ms": 0.0013981013333333333,
+         "dispatches": 1
+        }
+       ],
+       "contextLength": 128,
+       "kv16": true
+      },
+      {
+       "stepMs": 5.815227733333333,
+       "dispatches": 202,
+       "groups": [
+        {
+         "group": "embedding lookup",
+         "ms": 0.002490368,
+         "dispatches": 1
+        },
+        {
+         "group": "q, k, v projections",
+         "ms": 1.064353185185185,
+         "dispatches": 28
+        },
+        {
+         "group": "q/k norm, RoPE, cache write",
+         "ms": 0.12621748148148149,
+         "dispatches": 28
+        },
+        {
+         "group": "attention",
+         "ms": 0.38350696296296294,
+         "dispatches": 56
+        },
+        {
+         "group": "output projection",
+         "ms": 0.602567111111111,
+         "dispatches": 28
+        },
+        {
+         "group": "MLP gate and up",
+         "ms": 1.5510186666666668,
+         "dispatches": 28
+        },
+        {
+         "group": "MLP down",
+         "ms": 0.7985682962962962,
+         "dispatches": 28
+        },
+        {
+         "group": "output scores",
+         "ms": 1.2368172373333333,
+         "dispatches": 1
+        },
+        {
+         "group": "pick next token",
+         "ms": 0.02162688,
+         "dispatches": 3
+        },
+        {
+         "group": "next position",
+         "ms": 0.0013544106666666667,
+         "dispatches": 1
+        }
+       ],
+       "contextLength": 128,
+       "kv16": true
+      },
+      {
+       "stepMs": 5.7802752,
+       "dispatches": 202,
+       "groups": [
+        {
+         "group": "embedding lookup",
+         "ms": 0.0017039359999999999,
+         "dispatches": 1
+        },
+        {
+         "group": "q, k, v projections",
+         "ms": 1.0795235555555556,
+         "dispatches": 28
+        },
+        {
+         "group": "q/k norm, RoPE, cache write",
+         "ms": 0.11590162962962963,
+         "dispatches": 28
+        },
+        {
+         "group": "attention",
+         "ms": 0.4223431111111111,
+         "dispatches": 56
+        },
+        {
+         "group": "output projection",
+         "ms": 0.5922512592592593,
+         "dispatches": 28
+        },
+        {
+         "group": "MLP gate and up",
+         "ms": 1.5085416296296297,
+         "dispatches": 28
+        },
+        {
+         "group": "MLP down",
+         "ms": 0.8173795555555556,
+         "dispatches": 28
+        },
+        {
+         "group": "output scores",
+         "ms": 1.2372322986666666,
+         "dispatches": 1
+        },
+        {
+         "group": "pick next token",
+         "ms": 0.022216704,
+         "dispatches": 3
+        },
+        {
+         "group": "next position",
+         "ms": 0.001245184,
+         "dispatches": 1
+        }
+       ],
+       "contextLength": 128,
+       "kv16": true
+      }
+     ],
+     [
+      {
+       "stepMs": 5.311536761904762,
+       "dispatches": 146,
+       "groups": [
+        {
+         "group": "embedding lookup",
+         "ms": 0.0017039359999999999,
+         "dispatches": 1
+        },
+        {
+         "group": "q, k, v projections",
+         "ms": 1.0315851851851852,
+         "dispatches": 28
+        },
+        {
+         "group": "attention",
+         "ms": 0.18568533333333334,
+         "dispatches": 28
+        },
+        {
+         "group": "output projection",
+         "ms": 0.569799111111111,
+         "dispatches": 28
+        },
+        {
+         "group": "MLP gate and up",
+         "ms": 1.5413096296296298,
+         "dispatches": 28
+        },
+        {
+         "group": "MLP down",
+         "ms": 0.8270885925925926,
+         "dispatches": 28
+        },
+        {
+         "group": "output scores",
+         "ms": 1.2365769386666665,
+         "dispatches": 1
+        },
+        {
+         "group": "pick next token",
+         "ms": 0.016515072,
+         "dispatches": 3
+        },
+        {
+         "group": "next position",
+         "ms": 0.0010922666666666667,
+         "dispatches": 1
+        }
+       ],
+       "contextLength": 128,
+       "kv16": true
+      },
+      {
+       "stepMs": 5.4706956190476195,
+       "dispatches": 146,
+       "groups": [
+        {
+         "group": "embedding lookup",
+         "ms": 0.0016820906666666668,
+         "dispatches": 1
+        },
+        {
+         "group": "q, k, v projections",
+         "ms": 1.0582850370370371,
+         "dispatches": 28
+        },
+        {
+         "group": "attention",
+         "ms": 0.2014625185185185,
+         "dispatches": 28
+        },
+        {
+         "group": "output projection",
+         "ms": 0.583149037037037,
+         "dispatches": 28
+        },
+        {
+         "group": "MLP gate and up",
+         "ms": 1.5085416296296297,
+         "dispatches": 28
+        },
+        {
+         "group": "MLP down",
+         "ms": 0.8446862222222222,
+         "dispatches": 28
+        },
+        {
+         "group": "output scores",
+         "ms": 1.238499328,
+         "dispatches": 1
+        },
+        {
+         "group": "pick next token",
+         "ms": 0.021168127999999998,
+         "dispatches": 3
+        },
+        {
+         "group": "next position",
+         "ms": 0.0013325653333333333,
+         "dispatches": 1
+        }
+       ],
+       "contextLength": 128,
+       "kv16": true
+      },
+      {
+       "stepMs": 5.461333333333333,
+       "dispatches": 146,
+       "groups": [
+        {
+         "group": "embedding lookup",
+         "ms": 0.0019879253333333334,
+         "dispatches": 1
+        },
+        {
+         "group": "q, k, v projections",
+         "ms": 1.0904462222222222,
+         "dispatches": 28
+        },
+        {
+         "group": "attention",
+         "ms": 0.2044965925925926,
+         "dispatches": 28
+        },
+        {
+         "group": "output projection",
+         "ms": 0.5704059259259259,
+         "dispatches": 28
+        },
+        {
+         "group": "MLP gate and up",
+         "ms": 1.5243188148148148,
+         "dispatches": 28
+        },
+        {
+         "group": "MLP down",
+         "ms": 0.7846115555555556,
+         "dispatches": 28
+        },
+        {
+         "group": "output scores",
+         "ms": 1.2374725973333334,
+         "dispatches": 1
+        },
+        {
+         "group": "pick next token",
+         "ms": 0.021233664,
+         "dispatches": 3
+        },
+        {
+         "group": "next position",
+         "ms": 0.0014417920000000001,
+         "dispatches": 1
+        }
+       ],
+       "contextLength": 128,
+       "kv16": true
+      },
+      {
+       "stepMs": 5.473816380952381,
+       "dispatches": 146,
+       "groups": [
+        {
+         "group": "embedding lookup",
+         "ms": 0.0018568533333333335,
+         "dispatches": 1
+        },
+        {
+         "group": "q, k, v projections",
+         "ms": 1.117752888888889,
+         "dispatches": 28
+        },
+        {
+         "group": "attention",
+         "ms": 0.20874429629629632,
+         "dispatches": 28
+        },
+        {
+         "group": "output projection",
+         "ms": 0.5491674074074074,
+         "dispatches": 28
+        },
+        {
+         "group": "MLP gate and up",
+         "ms": 1.5437368888888887,
+         "dispatches": 28
+        },
+        {
+         "group": "MLP down",
+         "ms": 0.8386180740740741,
+         "dispatches": 28
+        },
+        {
+         "group": "output scores",
+         "ms": 1.2391765333333333,
+         "dispatches": 1
+        },
+        {
+         "group": "pick next token",
+         "ms": 0.02326528,
+         "dispatches": 3
+        },
+        {
+         "group": "next position",
+         "ms": 0.0013544106666666667,
+         "dispatches": 1
+        }
+       ],
+       "contextLength": 128,
+       "kv16": true
+      },
+      {
+       "stepMs": 7.174631619047618,
+       "dispatches": 146,
+       "groups": [
+        {
+         "group": "embedding lookup",
+         "ms": 0.0015073279999999998,
+         "dispatches": 1
+        },
+        {
+         "group": "q, k, v projections",
+         "ms": 1.061319111111111,
+         "dispatches": 28
+        },
+        {
+         "group": "attention",
+         "ms": 0.20874429629629632,
+         "dispatches": 28
+        },
+        {
+         "group": "output projection",
+         "ms": 0.57344,
+         "dispatches": 28
+        },
+        {
+         "group": "MLP gate and up",
+         "ms": 1.4915508148148149,
+         "dispatches": 28
+        },
+        {
+         "group": "MLP down",
+         "ms": 0.8088841481481481,
+         "dispatches": 28
+        },
+        {
+         "group": "output scores",
+         "ms": 1.2916927146666668,
+         "dispatches": 1
+        },
+        {
+         "group": "pick next token",
+         "ms": 0.0393216,
+         "dispatches": 3
+        },
+        {
+         "group": "next position",
+         "ms": 0.0021189973333333332,
+         "dispatches": 1
+        }
+       ],
+       "contextLength": 128,
+       "kv16": true
+      }
+     ]
+    ]
+   }
+  ]
+ }
+}

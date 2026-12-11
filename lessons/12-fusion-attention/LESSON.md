@@ -8,7 +8,7 @@ workgroups, wait for the last one, make the results visible to the next kernel. 
 
 **Fusion** means doing two or more jobs in one kernel, so the in-between value never makes a round trip
 through memory and the extra dispatch disappears. With fusion off, one layer takes 18 dispatches; with it
-on, 7 (`_buildStep`, `web/engine/model.js:274`):
+on, 7 (`_buildStep`, `web/engine/model.js:287`):
 
 | Unfused (18 per layer) | Fused (7 per layer) |
 | --- | --- |
@@ -21,7 +21,8 @@ on, 7 (`_buildStep`, `web/engine/model.js:274`):
 
 Per token: 1 embedding + 28 × 18 + final norm + output scores + 3 to pick a token + `advance` = **511**.
 Fused: 1 + 28 × 7 + 1 + 3 + 1 = **202**. One switch, `fused` (`model.js:11`), turns on both the fused
-kernels and the split attention.
+kernels and the split attention. A second, `shortAttn` (section 8), does three of the seven in one while the
+conversation is short: 5 per layer, **146** per token.
 
 ## 2. Folding RMSNorm into the next matrix
 
@@ -132,13 +133,13 @@ if (d < 64u) {
 }
 ```
 
-`_kv(kv16)` (`model.js:200`) allocates each format on first use: 28 layers × keys and values × 2,048
+`_kv(kv16)` (`model.js:205`) allocates each format on first use: 28 layers × keys and values × 2,048
 positions × 1,024 numbers is 470 MB at 32 bits, 235 MB at 16. A cache can't change format halfway, so
-`_setState` (`model.js:371`), which starts every sequence, fixes the format for it. Float16 rounding costs
+`_setState` (`model.js:391`), which starts every sequence, fixes the format for it. Float16 rounding costs
 at most 2⁻¹¹ ≈ 0.00049 relative error, and its largest value is 65,504; over the haiku and long prompts
 (NumPy, 16-bit weights) the largest key is 518 and the largest value 85.
 
-**Testing it** (`web/test.js:70-125`). `tools/make_kv16_keys.py` writes answer keys in `golden/kv16/<format>/`
+**Testing it** (`web/test.js:71-130`). `tools/make_kv16_keys.py` writes answer keys in `golden/kv16/<format>/`
 from the NumPy model with `KVCache(round16=True)`, which rounds every key and value with
 `astype(np.float16)`, round-to-nearest-even like `pack2x16float` on the test GPU. The greedy tokens match the
 32-bit cache's on all 4 prompts in all 3 formats. Two things make the check subtle:
@@ -164,7 +165,7 @@ there is little to gain.
 
 `lensCapture` (`kernels.js:1057`) runs after the three-kernel softmax, averages the 16 heads, and stores row
 p (p + 1 numbers) at offset p(p + 1)/2, a triangle of up to `LENS_MAX` = 512 positions (14.7 MB for 28
-layers). `recordAttention` (`model.js:513`) forces the three-kernel path (the split version never holds a
+layers). `recordAttention` (`model.js:533`) forces the three-kernel path (the split version never holds a
 whole row of normalized scores) and reruns the conversation without output scores, after an answer.
 
 It shows the **attention sink**: many heads send a large share of attention to token 0, whatever it
@@ -172,13 +173,63 @@ is. In the NumPy model, on the 33 tokens of the haiku prompt and its greedy answ
 each position's attention in layers 1 to 3, and 56 to 79% in layers 4 to 28. The page's "scale without
 token 0" box rescales the shading so the other tokens stay visible.
 
-## 8. Read it, then rebuild it
+## 8. Attention in one job, while the conversation is short
+
+The split attention of section 5 gives every core work, which is what a long conversation needs. A short one
+doesn't: at 128 positions its three dispatches per layer (`qkNormRopeStore`, `attnPartial`, `attnCombine`)
+read 15 MB of cache in total and are mostly fixed cost, 84 dispatches taking 0.39 ms per token (RESULTS.md
+section 3). `attnShort` (`kernels.js:1333`) does all three jobs in one dispatch, one workgroup of 512
+threads per query head:
+
+1. **Norm and RoPE, in one subgroup each.** Subgroup 0 handles q, subgroup 1 this position's k, subgroup 2
+   copies v. A 32-lane subgroup holds a whole 128-number head, 4 numbers per lane, so the norm's sum of
+   squares is one `subgroupAdd`. RoPE pairs number d with d ± 64, which sits in lane L ^ 16, one shuffle
+   away (`kernels.js:1389`):
+
+   ```wgsl
+   let nrm = x * (1.0 / sqrt(subgroupAdd(dot(x, x)) / 128.0 + EPS)) * wn;
+   let other = subgroupShuffleXor(nrm, 16u);
+   let rot = select(nrm * c - other * s, nrm * c + other * s, lane >= 16u);
+   ```
+
+   The first head of each pair writes the new k and v into the cache (`kernels.js:1397`).
+2. **Scores.** 4 lanes per position, each a quarter of the dot product, added up with two
+   `subgroupShuffleXor`s. The newest position's k comes from workgroup memory, not the cache: the other
+   head of the pair may still be writing it, and nothing orders two workgroups of one dispatch.
+3. **One softmax over all positions.** `subgroupMax`, one number per subgroup into workgroup memory, a
+   barrier, and every thread reads the 16 partial maxima. The sum goes the same way.
+4. **Weighted sum of V.** Subgroup g takes positions g, g + 16, …, four loads at a time so they are in
+   flight together; one more barrier adds up the 16 subgroups. The answer goes back over q in place, and on
+   this path the output projection reads it from there (`model.js:350`).
+
+That is four barriers. An earlier version reduced through workgroup memory the way `qkNormRopeStore` does,
+about 30 barriers, and took 9.7 µs per layer at 128 positions. With every cache read taken out it still took
+6.9 µs at 32 positions, so the barriers were the cost, not memory. With subgroups it takes 6.4 µs.
+
+With a 16-bit cache, the newest k and v are rounded to float16 before they are used, because every later
+token will read them back rounded. The first version used them unrounded, and the layer-0 check of section 6
+caught it: the first layer landed closer to the 32-bit answer key (7.4e-5 against 2.7e-5).
+
+**Which kernel, when.** The CPU knows the position of every step it queues (`model.js:701`), so it picks
+the kernel per step (`_short`, `model.js:282`), and `_steps` keeps a list for each. Up to
+`SHORT_MAX` = 1,024 positions (`kernels.js:1331`) it is this kernel; past that, the split one. On
+the M4 Pro the one-job kernel is still well ahead at 1,023 positions, but its 16 workgroups can't spread a
+long conversation over a big GPU's cores the way 8 × ⌈n/32⌉ workgroups can, so the cut-off stays where this
+machine shows a clear win. It needs 32-wide subgroups; without them the split version runs at every length.
+
+**Measured** (RESULTS.md section 3, 8-bit, the two settings alternated in one page). At 128 positions
+attention and the q/k norm take 0.20 ms per token instead of 0.44, and decode goes from 292 to 324 tokens/s
+(+11%). At 1,023 positions: 0.73 ms instead of 0.99.
+
+## 9. Read it, then rebuild it
 
 The finished code: `attnCombine` in `web/engine/kernels.js:1008-1046`, about 40 lines. Copy the file
 somewhere safe, delete the body of the WGSL `main` (keep the bindings and constants), and write it again
 from section 5. Check it from the project root with `python3 -m http.server 8765 --bind 127.0.0.1`, then
-open <http://localhost:8765/web/test.html?format=q8>. Every fused setup, with both cache formats, decodes
-through your kernel. Every line must be a ✓; with 32-wide subgroups the last is "all 128 checks pass".
+open <http://localhost:8765/web/test.html?format=q8>. The two "chunked attention" setups decode through your
+kernel with both cache formats, and so does the 600-token prompt from position 300 on. (At these short prompts
+the other fused setups use section 8's one-job attention.) Every line must be a ✓; with 32-wide subgroups the
+last is "all 156 checks pass".
 
 <details>
 <summary>Hints (open only if you're stuck)</summary>
@@ -192,7 +243,7 @@ through your kernel. Every line must be a ✓; with 32-wide subgroups the last i
 
 </details>
 
-## 9. Check your understanding
+## 10. Check your understanding
 
 1. Why is the chunked softmax merge exact, not an approximation? Where can it still differ in the last digits?
 2. RMSNorm divides by a number that depends on all of x. How can the fused kernel start on the weights first?
@@ -201,3 +252,5 @@ through your kernel. Every line must be a ✓; with 32-wide subgroups the last i
    kernel? What instead?
 5. The 16-bit cache passes a 3e-3 bound over 28 layers. Why is that not enough to show the GPU rounds the
    cache the way NumPy does, and what does the layer-0 check add?
+6. The one-job kernel scores the newest position from workgroup memory instead of the cache entry it has
+   just written. Why can't it read that entry back? Why do only 4 of its barriers remain?

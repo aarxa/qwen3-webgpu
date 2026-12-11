@@ -7,9 +7,9 @@ weights from memory. Fewer bytes per weight means fewer bytes per token. RESULTS
 
 | Weights | Read per token | Tokens/s | Same top token as 16-bit |
 | --- | --- | --- | --- |
-| 16-bit | 1,192 MB | 187 | 100% |
-| 8-bit | 633 MB | 292 | 97.5% |
-| 4-bit | 413 MB | 360 | 82.4% |
+| 16-bit | 1,192 MB | 194 | 100% |
+| 8-bit | 633 MB | 318 | 97.5% |
+| 4-bit | 413 MB | 386 | 82.4% |
 
 **Quantization** stores each weight as a small whole number plus a scale shared with its neighbors.
 
@@ -82,7 +82,7 @@ check, so after a re-export with the same shapes, press "Delete them" on the exp
 ## 5. Why the shared table stays at 8 bits
 
 Qwen3-0.6B uses one 151,936 × 1,024 table both to look up a token's vector and to score every token at the
-end. The engine keeps one `embed` buffer for both jobs (`web/engine/model.js:293` and `:354`), and the
+end. The engine keeps one `embed` buffer for both jobs (`web/engine/model.js:306` and `:354`), and the
 export copies the rounded table to `lm_head.weight` (`export_quant.py:64`). In the 4-bit format,
 `embed_bits` stays 8: the table turns the final vector into scores directly, with no later layer to average
 its errors out. RESULTS.md section 5: a 4-bit table too gives 79.9% top-1 instead of 82.4%, KL 0.291
@@ -137,8 +137,10 @@ bytes at 8 bits (two `vec4<u32>` loads) and 16 bytes at 4 bits (one).
 
 ## 8. Why 35% fewer bytes is only 23% faster
 
-413 MB is 35% less than 633 MB, but 292 → 360 tokens/s is only 23% faster. The 128-position profiles
-(`results/raw/bench-q8-profile.json` and `bench-q4-profile.json`, recorded in separate runs) show why.
+413 MB is 35% less than 633 MB, but 318 → 386 tokens/s is only 21% faster. Before attention went into one
+job (lesson 12, section 8) it was 292 → 360, 23%, and the 128-position profiles from then
+(`results/raw/before-one-job-attention/bench-q8-profile.json` and `bench-q4-profile.json`, recorded in
+separate runs) show why.
 The times are for each job timed on its own; they add up to 3.22 ms per token at 8 bits and 2.54 ms at 4
 (the whole step, with the switches between kernels, takes 3.38 and 2.79 ms):
 

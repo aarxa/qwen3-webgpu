@@ -26,9 +26,9 @@ weight the roles swap, and prefill becomes **compute-bound**: the time goes into
 
 `PREFILL_BATCH` = 256 positions (`web/engine/kernels.js:1083`). The batch's first position and size live
 in a 16-byte buffer read by every prefill kernel as `struct Batch { p0: u32, T: u32 }` (`kernels.js:26`).
-`_pre()` (`web/engine/model.js:420`) makes the activations with one row per position: `x` and the
+`_pre()` (`web/engine/model.js:440`) makes the activations with one row per position: `x` and the
 normalized `xn` are [256, 1,024] floats, `qkv` [256, 4,096], `att` [256, 2,048], `gu` [256, 6,144] and
-`act` [256, 3,072], 17,825,792 bytes in all. `_prefillOps` (`model.js:438`) lists one batch's
+`act` [256, 3,072], 17,825,792 bytes in all. `_prefillOps` (`model.js:458`) lists one batch's
 dispatches, cached like a decode step. Per layer there are 9 (grid sizes at T = 256):
 
 | Kernel | Job | Workgroups |
@@ -46,7 +46,7 @@ dispatches, cached like a decode step. Per layer there are 9 (grid sizes at T = 
 With `embedRows` before the layers and `copyLastRow` after, that is 1 + 28 × 9 + 1 = **254 dispatches for
 256 positions**, against 198 per position one at a time, and no output scores (only the last position's
 are needed, later). The last batch is usually partial, so sizes that depend on T are functions (`perT`,
-`tiles`, `model.js:450`) that `_encodeOps(pass, ops, T)` (`model.js:254`) evaluates. The kernels check
+`tiles`, `model.js:470`) that `_encodeOps(pass, ops, T)` (`model.js:259`) evaluates. The kernels check
 `batch.T` too, since a 64-position tile can overhang the end.
 
 ## 3. `matmul`: one 64 × 64 tile per workgroup
@@ -119,15 +119,15 @@ batch it is 5.67 ms of 108.6 (section 6); later batches, whose positions see mor
 
 ## 5. Running the batches, and handing over to decode
 
-`_prefillBatched` (`model.js:480`) loops over the prompt in steps of 256: write `[p0, T]` into the batch
+`_prefillBatched` (`model.js:500`) loops over the prompt in steps of 256: write `[p0, T]` into the batch
 buffer with `queue.writeBuffer`, encode the 254 dispatches, submit. A 600-token prompt goes as 256, 256 and
 88. Rewriting one buffer between batches is safe because `writeBuffer` and `submit` run in queue order, so
 each command buffer sees the numbers written just before it (between two dispatches of one command buffer
 it would not work, lesson 10). One command buffer per batch also means no GPU job runs for seconds.
 
 `copyLastRow` (`kernels.js:1307`) leaves the last position's hidden state in the decode buffer `x`. Then
-`_setState(P - 1, ...)` and one step with `{head: true, body: false}` (`model.js:493-494`) write the first
-new token to `tokens[P]` and `advance`; decoding goes on as in lesson 10. `_batched()` (`model.js:414`)
+`_setState(P - 1, ...)` and one step with `{head: true, body: false}` (`model.js:513-514`) write the first
+new token to `tokens[P]` and `advance`; decoding goes on as in lesson 10. `_batched()` (`model.js:434`)
 picks this path when `batchPrefill` is set, the KV cache is on, attention isn't being recorded, and
 32-wide subgroups exist (`attnPrefill` needs them).
 

@@ -114,7 +114,7 @@ have exactly the size the norm gave them.
 
 On the GPU, one kernel does the per-head norm, the rotation and the cache write for all heads in one
 dispatch: `qkNormRopeStore` in `web/engine/kernels.js:303` (lesson 12). The cos and sin tables are filled
-once for every position on the CPU (`_writeRopeTables`, `web/engine/model.js:179`).
+once for every position on the CPU (`_writeRopeTables`, `web/engine/model.js:184`).
 
 ## 6. Read it, then rebuild it
 
