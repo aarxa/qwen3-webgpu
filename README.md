@@ -16,7 +16,7 @@ GPU. On the same Mac, in one page and on one test, it decodes 2.3× as fast as
 [WebLLM](https://github.com/mlc-ai/web-llm) at 16 bits and 3.6× at 4 bits ([below](#next-to-webllm)).
 
 Every piece is hand-written: the safetensors parser, the 33 compute shaders, the BPE tokenizer, the
-8- and 4-bit quantizer and the sampler. There are no ML libraries and no runtime: about 3,300 lines
+8- and 4-bit quantizer and the sampler. There are no ML libraries and no runtime: about 3,700 lines
 of JavaScript and WGSL in `web/engine/`. A NumPy reference model came first. It is checked
 against Hugging Face transformers, and the GPU engine is checked against both at every layer.
 
@@ -41,7 +41,7 @@ settings: **345** tokens/s at 8 bits (218 GB/s) and **359** at 4
 
 Decoding one token means reading every weight once, so speed is set by memory bandwidth.
 "Weight bandwidth" is bytes read per token × tokens/s. A 256-token prompt reaches its first token
-in 110 ms at 8 bits, against 695 ms one position at a time. The step-by-step speed-ups are below. The
+in 111 ms at 8 bits, against 620 ms one position at a time. The step-by-step speed-ups are below. The
 full write-up, with per-kernel timings, the kernel tuning sweep, the prompt kernel and what limits
 speed now, is in [RESULTS.md](RESULTS.md).
 

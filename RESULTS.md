@@ -48,7 +48,7 @@ The bandwidth ceilings are 229 tokens/s for 16-bit, 431 for 8-bit and 661 for 4-
 closest because its matrices are the biggest: each kernel spends longer streaming and
 proportionally less time starting up and winding down (section 4).
 
-A 256-token prompt is read in 110–115 ms in every format, 5–9× faster than one position at a time
+A 256-token prompt is read in 111–116 ms in every format, 4–8× faster than one position at a time
 (section 6).
 
 On the same Mac and the same test, this engine decodes 2.3× as fast as WebLLM at 16 bits and 3.6×
@@ -249,14 +249,17 @@ matrix. Time to first token, one position at a time → batched:
 
 | Prompt | 16-bit weights | 8-bit | 4-bit |
 | --- | --- | --- | --- |
-| 64 tokens | 286 → 35 ms (8.3×) | 189 → 32 ms (5.9×) | 155 → 34 ms (4.6×) |
-| 256 tokens | 1,086 → 115 ms (9.4×) | 695 → 110 ms (6.3×) | 565 → 114 ms (5.0×) |
-| 1,024 tokens | 4,441 → 522 ms (8.5×) | 2,894 → 506 ms (5.7×) | 2,365 → 517 ms (4.6×) |
+| 64 tokens | 248 → 34 ms (7.2×) | 157 → 33 ms (4.7×) | 124 → 33 ms (3.8×) |
+| 256 tokens | 974 → 116 ms (8.4×) | 620 → 111 ms (5.6×) | 465 → 112 ms (4.1×) |
+| 1,024 tokens | 4,070 → 524 ms (7.8×) | 2,595 → 506 ms (5.1×) | 2,041 → 512 ms (4.0×) |
 
 One position at a time is memory-bound, so it scales with the bytes of weights. Batched, the time
 barely depends on the format. The weights are decoded to 32-bit floats on their way into workgroup
 memory, so the arithmetic is the same in every format, and the arithmetic is now the limit. That
 is why the speed-up is largest for 16-bit weights.
+
+These are from the 10 December run (`results/reference.json`), after the one-job attention made
+one position at a time faster. The first run, before it, had 695 → 110 ms at 8 bits for 256 tokens.
 
 How the prompt goes through:
 

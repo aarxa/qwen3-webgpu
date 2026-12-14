@@ -4,7 +4,7 @@
 
 Before the first new token, every prompt position has to go through all 28 layers to fill the KV cache.
 This is **prefill**, and the wait is the **time to first token**. Done like decoding (lesson 10), each
-position reads every layer weight again (467,927,040 bytes at 8 bits): about 2.8 ms per position, 2,894 ms
+position reads every layer weight again (467,927,040 bytes at 8 bits): about 2.5 ms per position, 2,595 ms
 for a 1,024-token prompt.
 
 But a prompt's positions are all known up front. Stack T of them as the rows of a matrix X, shape [T, K],
@@ -138,9 +138,9 @@ other two formats):
 
 | Prompt | One position at a time | Batched | Speed-up |
 | --- | --- | --- | --- |
-| 64 tokens | 189 ms | 32 ms | 5.9× |
-| 256 tokens | 695 ms | 110 ms | 6.3× |
-| 1,024 tokens | 2,894 ms | 506 ms | 5.7× |
+| 64 tokens | 157 ms | 33 ms | 4.7× |
+| 256 tokens | 620 ms | 111 ms | 5.6× |
+| 1,024 tokens | 2,595 ms | 506 ms | 5.1× |
 
 One 256-position batch takes 108.6 ms: about 100 ms of `matmul` (Q/K/V 26.17, output projection 14.01,
 gate/up 39.45 including the small `siluMulRows` kernel's time, down 20.40), 5.67 ms of attention, 1.81 ms
