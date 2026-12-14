@@ -44,7 +44,7 @@
     <h1>A language model,<br>in this tab</h1>
     <p class="lede">Qwen3-0.6B running on your GPU through WebGPU. The engine is written from scratch: the
       weight loader, every GPU kernel, the tokenizer and the 8- and 4-bit quantizer. No ML libraries,
-      no runtime, about 3,300 lines of JavaScript and WGSL.</p>
+      no runtime, about 3,700 lines of JavaScript and WGSL.</p>
     <div class="facts" id="facts">
       <span>28 layers · 596M parameters</span>
       <span>checked against Hugging Face at every layer</span>
@@ -270,14 +270,14 @@
         <thead><tr><th>Check</th><th>Against</th><th>Result</th></tr></thead>
         <tbody>
           <tr><td>NumPy reference model, every layer and the final scores</td><td>Hugging Face transformers</td><td>36 / 36 checks</td></tr>
-          <tr><td>GPU engine, 28 layers + scores + greedy tokens, 5 kernel setups, 4 prompts</td><td>Hugging Face (16-bit), NumPy (8/4-bit)</td><td>62 / 62 per format</td></tr>
+          <tr><td>GPU engine, 28 layers + scores + greedy tokens, 11 kernel setups, 4 prompts; batched prompts; the load-time self-tests</td><td>Hugging Face (16-bit), NumPy (8/4-bit), the CPU</td><td>158 / 158 per format</td></tr>
           <tr><td>Tokenizer: 583 texts in many scripts, decoding, chat template</td><td>Hugging Face tokenizers</td><td>5,429 / 5,429 checks</td></tr>
           <tr><td>Tokenizer: every Unicode code point in 7 contexts</td><td>Hugging Face tokenizers</td><td>0 mismatches</td></tr>
         </tbody>
       </table>
       <div class="small">
-        <p>Each layer's output must match to a relative error below 10⁻³, and greedy decoding must pick
-          the same token at every step. The GPU sums numbers in a different order than NumPy, so
+        <p>Each layer's output must match to a relative error below 10⁻³ (3 × 10⁻³ with a 16-bit KV cache),
+          and greedy decoding must pick the same token at every step. The GPU sums numbers in a different order than NumPy, so
           answers differ in the 6th digit, never in the tokens.</p>
         <p>The test page (<a href="test.html"><code>test.html</code></a>) runs all of it in the browser;
           the benchmark (<a href="bench.html"><code>bench.html</code></a>) and kernel tuner

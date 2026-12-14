@@ -124,7 +124,7 @@ new token. There are two ways:
   on the last position (142 dispatches per prompt position, 198 past 1,024 positions). It is submitted in
   slices of 64 steps per command buffer, so no single GPU job runs for seconds: the 143-token `chat_long`
   prompt goes as 64, 64 and 15. At 8 bits, about 2.5 ms per position: 2,595 ms for 1,024 tokens
-  (`results/raw/bench-q8.json`), against 2,894 ms before the one-job attention (RESULTS.md section 6).
+  (`results/raw/bench-q8.json`), against 2,894 ms in the run before the one-job attention.
 
 With `kvCache` off, every new token reruns the whole sequence from position 0 (`model.js:704`): 11.5
 tokens/s at 8 bits instead of 318 (RESULTS.md section 2).
